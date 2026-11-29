@@ -207,7 +207,7 @@ type EventStoreInput = Parameters<typeof mapEventsToStore>[0];
 export type SyncLoaderMethods = {
   request: SyncRequestMethod;
   getSupported: SyncSupportedMethod;
-  /** Used to fit page and batch sizes under a relay's result cap; without it short pages are not trusted */
+  /** Fits page and batch sizes under a relay's result cap; otherwise pagination uses demonstrated page capacity */
   getMaxLimit?: SyncMaxLimitMethod;
   sync: SyncSyncMethod;
   /** Removes relays that should be skipped, they are reported with a "skipped" state */
@@ -305,12 +305,16 @@ function paginatedRequest(
 ): Observable<NostrEvent> {
   const since = filter.since;
   const initialUntil = filter.until;
-  // Relays silently clamp a REQ to their max_limit, so a short page only proves the end when the cap is known
+  // Unknown caps need evidence from this acquisition, not an assumed requested limit.
   const pageSize = maxLimit !== undefined ? Math.min(limit, maxLimit) : limit;
   const trustShortPage = maxLimit !== undefined;
 
   // Only retain ids at the inclusive boundary; older pages cannot repeat newer events.
-  const loadBlocks = (until = initialUntil, boundary = new Set<string>()): Observable<NostrEvent> =>
+  const loadBlocks = (
+    until = initialUntil,
+    boundary = new Set<string>(),
+    observedCapacity = 0,
+  ): Observable<NostrEvent> =>
     defer(() => {
       const block: Filter =
         until !== undefined ? { ...filter, until, limit: pageSize } : { ...filter, limit: pageSize };
@@ -347,7 +351,11 @@ function paginatedRequest(
         events$,
         defer(() => {
           log?.(`Found ${count} events`);
-          if (oldest === undefined || (trustShortPage && count < pageSize)) {
+          // A prior distinct page demonstrates a lower bound on a stable effective cap.
+          // Current duplicates still consume that cap; over-returning cannot raise it above our request.
+          const demonstratedCapacity = Math.min(pageSize, Math.max(observedCapacity, pageIds.size));
+          const exhaustiveBelow = trustShortPage ? pageSize : demonstratedCapacity;
+          if (oldest === undefined || count < exhaustiveBelow) {
             log?.("Exhausted");
             return EMPTY;
           }
@@ -358,11 +366,11 @@ function paginatedRequest(
             onIncomplete?.(oldest);
             const next = oldest - 1;
             if (next < (since ?? 0)) return EMPTY;
-            return loadBlocks(next);
+            return loadBlocks(next, new Set<string>(), demonstratedCapacity);
           }
 
           if (oldest === until) for (const id of boundary) oldestIds.add(id);
-          return loadBlocks(oldest, oldestIds);
+          return loadBlocks(oldest, oldestIds, demonstratedCapacity);
         }),
       );
     });

@@ -55,17 +55,17 @@ function requestLoader(
 }
 
 describe("paginated request", () => {
-  it("pages backward until a block comes back empty", async () => {
+  it("pages backward until a short inclusive page establishes exhaustion", async () => {
     const a = user.note("a", { created_at: 100 });
     const b = user.note("b", { created_at: 90 });
     const c = user.note("c", { created_at: 80 });
 
-    // The relay's cap is unknown, so the short second page is not trusted and an empty third page ends it
+    // The first distinct page demonstrates capacity two, so the short final page exhausts the range.
     const request: SyncRequestMethod = vi
       .fn()
       .mockReturnValueOnce(asyncOf(a, b))
-      .mockReturnValueOnce(asyncOf(c))
-      .mockReturnValueOnce(asyncOf());
+      .mockReturnValueOnce(asyncOf(b, c))
+      .mockReturnValueOnce(asyncOf(c));
 
     const events = await collect(requestLoader(request, 2).events$);
 
@@ -280,13 +280,36 @@ describe.each([false, true])("request boundary coverage (negentropy fallback: %s
     expect(final.incomplete).toEqual({ reason: "boundary", timestamp: 100 });
   });
 
-  it("conservatively reports the final boundary when its cap is unknown", async () => {
+  it("exhausts a short final boundary below previously demonstrated capacity without a reported cap", async () => {
     const { events, final, notes } = await load([110, 100, 90, 80, 70], { cap: 2, knownCap: false });
 
     expect(events).toEqual(notes);
-    // The last nonempty page only repeats the final second; its unknown cap prevents proving exhaustion.
+    expect(final.state).toBe("complete");
+    expect(final.incomplete).toBeUndefined();
+  });
+
+  it("keeps a singleton-only acquisition incomplete when no larger capacity was demonstrated", async () => {
+    const { events, final, notes } = await load([100], { knownCap: false });
+
+    expect(events).toEqual(notes);
     expect(final.state).toBe("incomplete");
-    expect(final.incomplete).toEqual({ reason: "boundary", timestamp: 70 });
+    expect(final.incomplete).toEqual({ reason: "boundary", timestamp: 100 });
+  });
+
+  it("keeps a silently clamped cap-one relay incomplete while continuing older history", async () => {
+    const { events, final, notes } = await load([110, 100, 90], { cap: 1, knownCap: false });
+
+    expect(events).toEqual(notes);
+    expect(final.state).toBe("incomplete");
+    expect(final.incomplete).toEqual({ reason: "boundary", timestamp: 110 });
+  });
+
+  it("does not clear a blocked second when later pages fall below demonstrated capacity", async () => {
+    const { events, final, notes } = await load([110, 110, 110, 100, 90], { cap: 2, knownCap: false });
+
+    expect(events).toEqual([notes[0], notes[1], notes[3], notes[4]]);
+    expect(final.state).toBe("incomplete");
+    expect(final.incomplete).toEqual({ reason: "boundary", timestamp: 110 });
   });
 
   it("checks the inclusive since second before stopping", async () => {
