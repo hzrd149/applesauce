@@ -3797,7 +3797,7 @@ describe("sync", () => {
     expect(spy.getError()).toBeInstanceOf(RelayClosedError);
   });
 
-  it("sync auth uses one global budget across negotiation and EVENT", async () => {
+  it("sync gives the negotiation and each transfer their own consecutive auth budget", async () => {
     let negotiationSubscriptions = 0;
     let eventSubscriptions = 0;
     const onAuthRequired = vi.fn(() => {
@@ -3816,18 +3816,69 @@ describe("sync", () => {
     vi.spyOn(relay, "event").mockImplementation(() =>
       defer(() => {
         eventSubscriptions += 1;
-        return throwError(() => new AuthRequiredError("auth-required: event"));
+        return eventSubscriptions === 1
+          ? throwError(() => new AuthRequiredError("auth-required: event"))
+          : of({ ok: true, from: relay.url });
       }),
     );
 
     const spy = subscribeSpyTo(
       relay.sync([mockEvent], {}, SyncDirection.SEND, { authRetries: 1, onAuthRequired, authTimeout: false }),
-      { expectErrors: true },
     );
-    await spy.onError();
+    await spy.onComplete();
 
     expect(negotiationSubscriptions).toBe(2);
-    expect(eventSubscriptions).toBe(1);
+    expect(eventSubscriptions).toBe(2);
+    expect(onAuthRequired).toHaveBeenCalledTimes(2);
+    expect(spy.getValues().map((message) => message.type)).toEqual(["sent"]);
+  });
+
+  it("sync runs one auth phase for concurrent transfers refused together", async () => {
+    const user = new FakeUser();
+    const events = [user.note("a"), user.note("b"), user.note("c")];
+    let authenticated = false;
+    const onAuthRequired = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      authenticated = true;
+      relay.authentications$.next({
+        [user.pubkey]: { event: events[0] as any, response: { ok: true, from: relay.url } },
+      });
+    });
+    vi.spyOn(relay, "negentropy").mockImplementation(() => of({ have: events.map((e) => e.id), need: [] }));
+    vi.spyOn(relay, "event").mockImplementation(() =>
+      defer(() =>
+        authenticated
+          ? of({ ok: true, from: relay.url })
+          : throwError(() => new AuthRequiredError("auth-required: protected")),
+      ),
+    );
+
+    const spy = subscribeSpyTo(relay.sync(events, {}, SyncDirection.SEND, { onAuthRequired, concurrency: 3 }));
+    await spy.onComplete();
+
+    expect(onAuthRequired).toHaveBeenCalledTimes(1);
+    expect(spy.getValues().map((message) => message.type)).toEqual(["sent", "sent", "sent"]);
+  });
+
+  it("sync still ends with AuthRequiredError when the relay never accepts auth", async () => {
+    const user = new FakeUser();
+    const events = [user.note("a"), user.note("b"), user.note("c")];
+    const onAuthRequired = vi.fn(() => {
+      relay.authentications$.next({
+        [user.pubkey]: { event: events[0] as any, response: { ok: true, from: relay.url } },
+      });
+    });
+    vi.spyOn(relay, "negentropy").mockImplementation(() => of({ have: events.map((e) => e.id), need: [] }));
+    vi.spyOn(relay, "event").mockImplementation(() =>
+      defer(() => throwError(() => new AuthRequiredError("auth-required: protected"))),
+    );
+
+    const spy = subscribeSpyTo(relay.sync(events, {}, SyncDirection.SEND, { onAuthRequired, concurrency: 3 }), {
+      expectErrors: true,
+    });
+    await spy.onError();
+
+    expect(spy.getError()).toBeInstanceOf(AuthRequiredError);
     expect(onAuthRequired).toHaveBeenCalledTimes(1);
   });
 

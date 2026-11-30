@@ -14,6 +14,7 @@ import {
   Observable,
   of,
   retry,
+  share,
   switchMap,
   take,
   tap,
@@ -262,10 +263,20 @@ export type AuthRetryErrors = {
   timeout: (reason: string) => unknown;
 };
 
+/** Auth phases shared by concurrent operations, so one wave of refusals runs the handler once */
+export class SharedAuthPhases {
+  /** Incremented each time a shared phase resolves */
+  epoch = 0;
+  /** The phase currently running, which later refusals join instead of starting their own */
+  active: Observable<boolean> | null = null;
+}
+
 /** Configuration for the {@link authRetry} operator */
 export type AuthRetryConfig<T> = {
   /** Optional call-scoped counter shared across outer retry resubscriptions. */
   counter?: { consecutive: number };
+  /** Optional auth phases shared with concurrent operations; each operation still keeps its own retry budget */
+  phases?: SharedAuthPhases;
   /** What auth state to wait for. `false` terminates immediately without invoking the handler (RAUTH-06) */
   waitForAuth?: AuthRequirement;
   /** Invoked once per auth phase, even when `waitForAuth` is already satisfied (D-11) */
@@ -319,6 +330,15 @@ export function authRetry<T>(config: AuthRetryConfig<T>): MonoTypeOperatorFuncti
         if (config.counter) config.counter.consecutive = value;
       };
 
+      // The shared phase epoch when the current attempt was subscribed, so a refusal for a frame sent before
+      // another operation's phase resolved is resent instead of spending this operation's budget
+      const phases = config.phases ?? new SharedAuthPhases();
+      let attemptEpoch = phases.epoch;
+      const attempt$ = defer(() => {
+        attemptEpoch = phases.epoch;
+        return source;
+      });
+
       const runPhase = (reason: string): Observable<boolean> => {
         // D-05: hoisted above both early returns so even a short-circuit path (opted out, retries
         // exhausted) still has a request label to log — buildContext is a pure assembly with no
@@ -338,6 +358,18 @@ export function authRetry<T>(config: AuthRetryConfig<T>): MonoTypeOperatorFuncti
             "relay requires auth for this request but the operation opted out of waiting — no handler is invoked and the request fails",
           );
           return throwError(() => markTerminal(config.errors.exhausted(reason)));
+        }
+
+        // Another operation is already authenticating, so wait for its phase instead of running the handler again
+        if (phases.active) {
+          phaseLine("joining an auth phase already running for a concurrent operation");
+          return phases.active;
+        }
+
+        // This frame was sent before the latest phase resolved, so it never had a chance to use that auth
+        if (attemptEpoch < phases.epoch) {
+          phaseLine("refusal predates the latest auth phase — resending without spending the retry budget");
+          return of(true);
         }
 
         // D-03/D-07: retries exhausted, terminal
@@ -426,11 +458,23 @@ export function authRetry<T>(config: AuthRetryConfig<T>): MonoTypeOperatorFuncti
                 }),
               );
 
-        // Emit once the phase resolves, since a retry notifier that completes without emitting would end the stream
-        return timed$.pipe(ignoreElements(), endWith(true));
+        // Emit once the phase resolves, since a retry notifier that completes without emitting would end the stream.
+        // Shared so concurrent refusals join it; the epoch advances before any waiting operation resends
+        const shared$: Observable<boolean> = timed$.pipe(
+          ignoreElements(),
+          endWith(true),
+          tap(() => (phases.epoch += 1)),
+          finalize(() => {
+            if (phases.active === shared$) phases.active = null;
+          }),
+          share(),
+        );
+        phases.active = shared$;
+
+        return shared$;
       };
 
-      return source.pipe(
+      return attempt$.pipe(
         // D-08/CR-01: only a value config.isProgress accepts as real progress resets the consecutive
         // counter — a per-cycle budget, not a per-lifetime one. A call site's own bookkeeping value
         // (e.g. req()'s synthetic OPEN) must never reset it, or a persistently auth-gated relay could

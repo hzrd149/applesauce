@@ -71,7 +71,7 @@ relay.subscription(filters, {
 });
 ```
 
-When the relay refuses the request, it calls `onAuthRequired`, waits up to `authTimeout` for `waitForAuth` to be satisfied, then resends. `authRetries` (default `1`) limits how many refusals in a row it will tolerate.
+When the relay refuses the request, it calls `onAuthRequired`, waits up to `authTimeout` for `waitForAuth` to be satisfied, then resends. `authRetries` (default `1`) limits how many refusals in a row it will tolerate. In `sync()` the negotiation and each transfer get their own `authRetries`, and transfers refused at the same time share one `onAuthRequired` call.
 
 | Situation                                 | Error               |
 | ----------------------------------------- | ------------------- |

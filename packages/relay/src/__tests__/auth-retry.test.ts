@@ -6,7 +6,13 @@ import { describe, expect, it, vi } from "vitest";
 
 import { describeWireRequest } from "../helpers/auth-log.js";
 import type { RelayAuthContext } from "../types.js";
-import { AuthPhaseGate, authRetry, AuthRetryConfig, suspendableTimeout } from "../operators/auth-retry.js";
+import {
+  AuthPhaseGate,
+  authRetry,
+  AuthRetryConfig,
+  SharedAuthPhases,
+  suspendableTimeout,
+} from "../operators/auth-retry.js";
 
 /** A minimal RelayAuthContext stand-in — the operator is tested in isolation, no real Relay involved */
 const FAKE_CONTEXT: RelayAuthContext = {
@@ -117,6 +123,47 @@ describe("authRetry", () => {
       reason: "auth-required: please authenticate",
       signal: expect.any(AbortSignal),
     });
+  });
+
+  it("lets a concurrent refusal join a shared phase without running the handler or spending budget", async () => {
+    const phases = new SharedAuthPhases();
+    const satisfied = new Subject<boolean>();
+    const onAuthRequired = vi.fn();
+    const config = baseConfig({ onAuthRequired, authSatisfied$: () => satisfied, phases });
+    const first = makeControllableSource<number>();
+    const second = makeControllableSource<number>();
+    subscribeSpyTo(first.source.pipe(authRetry(config)));
+    const secondSpy = subscribeSpyTo(second.source.pipe(authRetry(config)));
+
+    first.fail("auth-required: need");
+    second.fail("auth-required: need");
+    expect(onAuthRequired).toHaveBeenCalledTimes(1);
+
+    satisfied.next(true);
+    expect(first.getSubscribeCount()).toBe(2);
+    expect(second.getSubscribeCount()).toBe(2);
+
+    // The joiner never spent its budget, so its next refusal still gets a phase of its own
+    second.fail("auth-required: again");
+    expect(onAuthRequired).toHaveBeenCalledTimes(2);
+    expect(secondSpy.receivedError()).toBe(false);
+  });
+
+  it("resends a refusal that predates a resolved shared phase without running another phase", async () => {
+    const phases = new SharedAuthPhases();
+    const onAuthRequired = vi.fn();
+    const config = baseConfig({ onAuthRequired, phases });
+    const first = makeControllableSource<number>();
+    const second = makeControllableSource<number>();
+    subscribeSpyTo(first.source.pipe(authRetry(config)));
+    subscribeSpyTo(second.source.pipe(authRetry(config)));
+
+    // The first phase resolves synchronously before the second operation's earlier frame is refused
+    first.fail("auth-required: need");
+    second.fail("auth-required: need");
+
+    expect(onAuthRequired).toHaveBeenCalledTimes(1);
+    expect(second.getSubscribeCount()).toBe(2);
   });
 
   it("keeps the handler signal open while the phase runs and aborts it once the phase resolves", async () => {

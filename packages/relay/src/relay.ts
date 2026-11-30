@@ -65,6 +65,7 @@ import {
   AuthPhaseGate,
   authSuspendableLifetime,
   authRetry,
+  SharedAuthPhases,
   suspendableTimeout,
   type ProgressPredicate,
 } from "./operators/auth-retry.js";
@@ -1038,6 +1039,7 @@ export class Relay {
     gate: AuthPhaseGate,
     isProgress: ProgressPredicate<T>,
     counter?: { consecutive: number },
+    phases?: SharedAuthPhases,
   ): MonoTypeOperatorFunction<T> {
     const waitForAuth = opts?.waitForAuth ?? true;
     const authTimeout = opts?.authTimeout ?? 30_000;
@@ -1050,6 +1052,7 @@ export class Relay {
     // hoisted to call scope could be reused by the resend while its reply is never observed.
     return authRetry<T>({
       counter,
+      phases,
       waitForAuth,
       onAuthRequired: opts?.onAuthRequired,
       authTimeout,
@@ -1845,12 +1848,15 @@ export class Relay {
       authRetries: opts?.authRetries,
     };
     const authGate = new AuthPhaseGate();
-    const authCounter = { consecutive: 0 };
+    const authPhases = new SharedAuthPhases();
 
-    // Runs an auth phase when the relay refuses, then resubscribes. The gate and counter are shared, so one sync spends
-    // a single auth budget across the negotiation and every transfer
-    const syncAuth = <T>(describeRequest: () => RelayAuthWireRequest): MonoTypeOperatorFunction<T> =>
-      this.authRetryOperator<T>(describeRequest, authOptions, authGate, () => false, authCounter);
+    // Runs an auth phase when the relay refuses, then resubscribes. Each operation keeps its own consecutive
+    // budget, while concurrent refusals join one shared phase so the handler runs once per wave
+    const syncAuth = <T>(
+      describeRequest: () => RelayAuthWireRequest,
+      isProgress: ProgressPredicate<T>,
+    ): MonoTypeOperatorFunction<T> =>
+      this.authRetryOperator<T>(describeRequest, authOptions, authGate, isProgress, undefined, authPhases);
 
     // Writes to the caller's store if they gave a writable one, applied fresh per transfer for its own dedupe state
     const toStore: MonoTypeOperatorFunction<NostrEvent> = "add" in store ? mapEventsToStore(store) : identity;
@@ -1866,7 +1872,10 @@ export class Relay {
             ? EMPTY
             : defer(() => this.event(event)).pipe(
                 // Run an auth phase if the relay refuses the event; the defer makes each retry write a fresh frame
-                syncAuth<PublishResponse>(() => ({ verb: "EVENT", event })),
+                syncAuth<PublishResponse>(
+                  () => ({ verb: "EVENT", event }),
+                  () => true,
+                ),
                 // Wait for the relay's final verdict on this event
                 last(),
                 // Restate that verdict as the outcome message the caller sees
@@ -1903,7 +1912,7 @@ export class Relay {
 
         const transfer$ = this.req({ ids }, { id: requestId }).pipe(
           // Run an auth phase if the relay refuses the request, then send it again
-          syncAuth<RelayReqMessage>(() => ({ verb: "REQ", id: requestId, filters: [{ ids }] })),
+          syncAuth<RelayReqMessage>(() => ({ verb: "REQ", id: requestId, filters: [{ ids }] }), isReqProgress),
           // The relay has nothing further for this id once it sends EOSE
           takeWhile((message) => message.type !== "EOSE"),
           // Keep only the events, dropping req()'s own OPEN bookkeeping message
@@ -1933,7 +1942,10 @@ export class Relay {
       const id = nanoid();
       return this.negentropy(store, filters, { id }).pipe(
         // Run an auth phase if the relay refuses the negotiation, then reopen it under the same id
-        syncAuth<NegentropyRound>(() => ({ verb: "NEG-OPEN", id, filter: filters })),
+        syncAuth<NegentropyRound>(
+          () => ({ verb: "NEG-OPEN", id, filter: filters }),
+          () => true,
+        ),
       );
     }).pipe(
       // Expand each round into its transfers: one per event to send, one per batch of ids to request. The two lanes
