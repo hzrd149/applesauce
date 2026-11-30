@@ -9,6 +9,14 @@ Prioritize human readability and follow the patterns in surrounding repository c
 - Use helpers when they clarify a responsibility, without adding abstractions just to shorten a function.
 - Treat the short, compact examples in the documentation guidelines as documentation guidance, not a requirement to compress production code.
 
+## Event Verification
+
+Events cross the trust boundary when they are added to an `EventStore`, which owns signature verification through its configurable `verifyEvent` (WASM, `OptimisticEventVerifier`). The relay layer, pools, and loaders are networking and must not verify events themselves.
+
+- Never hard-code nostr-tools' `verifyEvent` in a path that sees relay traffic. A JS signature check costs about 1.5 ms per event on the main thread and bypasses the app's faster verifier, so it is almost guaranteed to cause performance problems downstream.
+- When code must verify outside the store, use a configurable hook such as `verifyWrappedEvent` or a `verifyEvent` option with a static default, and keep it to low-volume paths.
+- Flag any new default verification in review, including security fixes that propose one.
+
 # Writing Documentation
 
 ## Organization Strategy
