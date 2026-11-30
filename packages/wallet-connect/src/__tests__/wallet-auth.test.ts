@@ -1,6 +1,7 @@
-import { finalizeEvent, generateSecretKey, getPublicKey, NostrEvent } from "applesauce-core/helpers";
+import { finalizeEvent, generateSecretKey, getPublicKey, NostrEvent, verifyEvent } from "applesauce-core/helpers";
 import { Subject } from "rxjs";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { WalletRequestFactory } from "../factories/request.js";
 import { parseWalletAuthURI } from "../helpers/auth-uri.js";
 import { WALLET_INFO_KIND } from "../helpers/support.js";
 import { WalletConnect } from "../wallet-connect.js";
@@ -104,6 +105,72 @@ describe("WalletService.fromAuthURI", () => {
 
     const info = published.find((event) => event.kind === WALLET_INFO_KIND);
     expect(info?.tags).toContainEqual(["state", client.authState]);
+    service.stop();
+  });
+});
+
+describe("custom event verification", () => {
+  it("verifies wallet info events with the verifyEvent option", async () => {
+    const verify = vi.fn(verifyEvent);
+    const custom = new WalletConnect({
+      secret: generateSecretKey(),
+      relays: ["wss://user-chosen.example"],
+      subscriptionMethod: () => relay,
+      publishMethod: async () => {},
+      verifyEvent: verify,
+    });
+    client = custom;
+    const { state } = parseWalletAuthURI(custom.getAuthURI());
+    const service = custom.waitForService();
+
+    const info = infoEvent(walletKey, [["state", state!]]);
+    relay.next(info);
+
+    await expect(service).resolves.toBe(getPublicKey(walletKey));
+    expect(verify).toHaveBeenCalledWith(info);
+  });
+
+  it("uses the static verifyEvent default for new clients and services", () => {
+    const originalClient = WalletConnect.verifyEvent;
+    const originalService = WalletService.verifyEvent;
+    const verify = vi.fn(verifyEvent);
+    WalletConnect.verifyEvent = verify;
+    WalletService.verifyEvent = verify;
+
+    try {
+      const options = { subscriptionMethod: () => relay, publishMethod: async () => {} };
+      expect(new WalletConnect({ ...options, secret: generateSecretKey(), relays: [] }).verifyEvent).toBe(verify);
+      expect(
+        new WalletService({ ...options, relays: [], signer: new PrivateKeySigner(walletKey), handlers: {} })
+          .verifyEvent,
+      ).toBe(verify);
+    } finally {
+      WalletConnect.verifyEvent = originalClient;
+      WalletService.verifyEvent = originalService;
+    }
+  });
+
+  it("drops wallet requests the service verifyEvent option fails", async () => {
+    const clientKey = generateSecretKey();
+    const getBalance = vi.fn(async () => ({ balance: 1000 }));
+    const service = new WalletService({
+      relays: ["wss://wallet.example"],
+      signer: new PrivateKeySigner(walletKey),
+      secret: clientKey,
+      handlers: { get_balance: getBalance },
+      subscriptionMethod: () => relay,
+      publishMethod: async () => {},
+      verifyEvent: ((_event: NostrEvent) => false) as typeof verifyEvent,
+    });
+    await service.start();
+
+    const request = await WalletRequestFactory.create(getPublicKey(walletKey), { method: "get_balance", params: {} })
+      .as(new PrivateKeySigner(clientKey))
+      .sign();
+    relay.next(JSON.parse(JSON.stringify(request)));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(getBalance).not.toHaveBeenCalled();
     service.stop();
   });
 });

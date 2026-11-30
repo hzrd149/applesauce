@@ -64,6 +64,8 @@ export interface WalletServiceOptions<
   client?: string;
   /** The state from the client's nostr+walletauth URI to echo in the info event */
   state?: string;
+  /** A synchronous method that verifies request hashes and signatures, defaulting to WalletService.verifyEvent */
+  verifyEvent?: typeof verifyEvent;
   /** A method for getting the general wallet information (Can be overwritten if get_info is set in handlers) */
   getInfo?: () => Promise<WalletServiceInfo>;
   /** Map of method handlers */
@@ -80,6 +82,11 @@ export class WalletService<Methods extends TWalletMethod = CommonWalletMethods> 
   static publishMethod: NostrPublishMethod | undefined = undefined;
   /** A fallback pool to use if none is pass in when creating the signer */
   static pool: NostrPool | undefined = undefined;
+  /** The default event verifier for new instances */
+  static verifyEvent: typeof verifyEvent = verifyEvent;
+
+  /** A synchronous method that verifies incoming request events */
+  verifyEvent: typeof verifyEvent;
 
   /** A method for subscribing to relays */
   protected readonly subscriptionMethod: NostrSubscriptionMethod;
@@ -129,6 +136,7 @@ export class WalletService<Methods extends TWalletMethod = CommonWalletMethods> 
     this.signer = options.signer;
     this.handlers = options.handlers;
     this.state = options.state;
+    this.verifyEvent = options.verifyEvent ?? WalletService.verifyEvent;
 
     // Set the client's secret and public key
     if (options.secret) {
@@ -196,7 +204,7 @@ export class WalletService<Methods extends TWalletMethod = CommonWalletMethods> 
       // Ensure they are to our pubkey
       filter((event) => event.pubkey === this.client),
       // Verify event signature
-      filter((event) => verifyEvent(event)),
+      filter((event) => this.verifyEvent(event)),
       // Only create a single subscription to the relays
       share(),
     );

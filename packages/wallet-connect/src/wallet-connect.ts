@@ -104,6 +104,8 @@ export type WalletConnectOptions = NostrConnectionMethodsOptions & {
   acceptRelayHint?: boolean;
   /** The state of a pending nostr+walletauth connection (used for restoring a client waiting for the service) */
   authState?: string;
+  /** A synchronous method that verifies event hashes and signatures, defaulting to WalletConnect.verifyEvent */
+  verifyEvent?: typeof verifyEvent;
 };
 
 export type WaitForPaidInvoice = MakeInvoiceMethod["response"]["result"] | LookupInvoiceMethod["request"]["params"];
@@ -129,6 +131,11 @@ export class WalletConnect<Methods extends TWalletMethod = CommonWalletMethods> 
   static publishMethod: NostrPublishMethod | undefined = undefined;
   /** A fallback pool to use if none is pass in when creating the signer */
   static pool: NostrPool | undefined = undefined;
+  /** The default event verifier for new instances */
+  static verifyEvent: typeof verifyEvent = verifyEvent;
+
+  /** A synchronous method that verifies wallet info, response, and notification events */
+  verifyEvent: typeof verifyEvent;
 
   /** A method that is called when an event needs to be published */
   protected publishMethod: NostrPublishMethod;
@@ -188,6 +195,7 @@ export class WalletConnect<Methods extends TWalletMethod = CommonWalletMethods> 
     this.authState = options.authState;
     this.service$.next(options.service);
     this.defaultTimeout = options.timeout || 30000; // 30 second default timeout
+    this.verifyEvent = options.verifyEvent ?? WalletConnect.verifyEvent;
 
     // Create a signer for the factory
     this.signer = {
@@ -309,7 +317,7 @@ export class WalletConnect<Methods extends TWalletMethod = CommonWalletMethods> 
     event: WalletResponseEvent,
     encryption?: EncryptionMethod,
   ): Promise<Method["response"]> {
-    if (!verifyEvent(event)) throw new Error("Invalid response event signature");
+    if (!this.verifyEvent(event)) throw new Error("Invalid response event signature");
 
     const requestId = getWalletResponseRequestId(event);
     if (!requestId) throw new Error("Response missing request ID");
@@ -322,7 +330,7 @@ export class WalletConnect<Methods extends TWalletMethod = CommonWalletMethods> 
 
   /** Handle notification events */
   protected async handleNotificationEvent(event: WalletNotificationEvent): Promise<WalletNotification> {
-    if (!verifyEvent(event)) throw new Error("Invalid notification event signature");
+    if (!this.verifyEvent(event)) throw new Error("Invalid notification event signature");
 
     const notification = await unlockWalletNotification(event, this.signer);
     if (!notification) throw new Error("Failed to decrypt or parse notification");
@@ -426,7 +434,7 @@ export class WalletConnect<Methods extends TWalletMethod = CommonWalletMethods> 
 
   /** Checks if a wallet info event is signed and carries the state from the nostr+walletauth URI */
   protected isAuthorizedServiceInfo(event: NostrEvent): boolean {
-    if (!verifyEvent(event)) return false;
+    if (!this.verifyEvent(event)) return false;
 
     // Without a known state the URI was created elsewhere, so only the signature can be checked
     if (this.authState === undefined) return true;

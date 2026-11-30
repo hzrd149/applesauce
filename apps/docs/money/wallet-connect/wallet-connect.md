@@ -149,6 +149,15 @@ When `acceptRelayHint` is enabled the client switches to the relays recommended 
 
 This optimization only applies to the `nostr+walletauth://` flow and is ignored when using `nostr+walletconnect://` connection strings.
 
+## Custom event verification
+
+`WalletConnect` and `WalletService` check event signatures with nostr-tools by default. Pass a faster synchronous verifier, such as a WASM one, with the `verifyEvent` constructor option or set a static default for new instances:
+
+```ts
+WalletConnect.verifyEvent = wasmVerifyEvent;
+WalletService.verifyEvent = wasmVerifyEvent;
+```
+
 ## Checking Wallet Capabilities
 
 Before using specific methods, it's good practice to check what the wallet supports:
