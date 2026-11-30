@@ -18,12 +18,13 @@ export const ZapInvoiceSymbol = Symbol.for("zap-bolt11");
 export const ZapEventPointerSymbol = Symbol.for("zap-event-pointer");
 export const ZapAddressPointerSymbol = Symbol.for("zap-address-pointer");
 
-/** Returns the senders pubkey */
+/** Returns the senders pubkey from the signed zap request */
 export function getZapSender(zap: ZapEvent): string;
 export function getZapSender(zap: NostrEvent): string | undefined;
 export function getZapSender(zap: NostrEvent): string | undefined {
   return getOrComputeCachedValue(zap, ZapSenderSymbol, () => {
-    return getTagValue(zap, "P") || getZapRequest(zap)?.pubkey;
+    // Use the signature-verified zap request author, the receipt P tag is only a claim made by the LNURL server
+    return getZapRequest(zap)?.pubkey;
   });
 }
 
@@ -122,18 +123,31 @@ export function isValidZapRequest(event?: NostrEvent): event is ZapRequestEvent 
 }
 
 /**
- * Checks if a zap event is valid (not missing fields)
- * DOES NOT validate LNURL address
+ * Checks if a zap receipt is valid and its sender, recipient and amount match the signed zap request
+ * @note DOES NOT validate that the receipt was signed by the recipient's LNURL server
+ * @see https://github.com/nostr-protocol/nips/blob/master/57.md
  */
 export function isValidZap(zap?: NostrEvent): zap is ZapEvent {
   if (!zap) return false;
   if (zap.kind !== kinds.Zap) return false;
 
   // Is not a valid zap kind if any of these is undefined
-  if (getZapPayment(zap) === undefined) return false;
-  if (getZapRequest(zap) === undefined) return false;
-  if (getZapRecipient(zap) === undefined) return false;
-  if (getZapSender(zap) === undefined) return false;
+  const payment = getZapPayment(zap);
+  const request = getZapRequest(zap);
+  const recipient = getZapRecipient(zap);
+  if (!payment || !request || !recipient) return false;
+
+  // The optional P tag must match the zap request author (anonymous zaps use the same ephemeral key for both)
+  const senderTag = getTagValue(zap, "P");
+  if (senderTag && senderTag !== request.pubkey) return false;
+
+  // The receipt p tag must match the recipient of the zap request
+  const requestRecipient = getTagValue(request, "p");
+  if (requestRecipient !== recipient) return false;
+
+  // The invoice amount must match the amount requested by the sender
+  const requestAmount = getTagValue(request, "amount");
+  if (requestAmount && parseInt(requestAmount) !== payment.amount) return false;
 
   return true;
 }
