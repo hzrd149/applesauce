@@ -221,6 +221,8 @@ try {
 }
 ```
 
+The coordinator verifies every transport event itself and does not trust an optimistic store verifier. Pass a faster synchronous verifier, such as a WASM one, with the `verifyEvent` option.
+
 Key-package publication and welcome retrieval use the account identity; listing, key-package consumption, welcome storage, and encrypted group-message operations use a separate ephemeral caller. Requests use encrypted ephemeral gift wraps, bounded deadlines, and relay-acceptance checks. A transport/request failure closes the client; create a new instance to retry. Close it when its owning account or protocol ends.
 
 The runtime consuming this client must verify consumed key-package publication events and their credential bindings, perform real MLS encryption and sender authentication, and durably persist MLS state and cursors before acknowledging welcomes. No base64-JSON message fallback is provided.

@@ -8,7 +8,7 @@ import type { RelayPool } from "applesauce-relay";
 import { PrivateKeySigner } from "applesauce-signers";
 import { filter, Subject, Subscription } from "rxjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createCordnCoordinator } from "../dm/cordn.js";
+import { createCordnCoordinator, type KehtoCordnCoordinatorOptions } from "../dm/cordn.js";
 
 const relays = ["wss://cordn.example/"];
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -17,7 +17,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function setup() {
+async function setup(overrides: Partial<KehtoCordnCoordinatorOptions> = {}) {
   const bus = new Subject<NostrEvent>();
   const serverSubscriptions = new Subscription();
   const published: NostrEvent[] = [];
@@ -78,7 +78,7 @@ async function setup() {
   });
 
   const context = { eventStore: new EventStore(), pool: pool as unknown as RelayPool };
-  const options = { ownerPubkey, coordinatorPubkey, relays, signer, timeoutMs: 2000 };
+  const options = { ownerPubkey, coordinatorPubkey, relays, signer, timeoutMs: 2000, ...overrides };
   const coordinator = createCordnCoordinator(context, options);
   cleanups.push(() => coordinator.close());
   return {
@@ -98,6 +98,29 @@ async function setup() {
 }
 
 describe("Cordn coordinator", () => {
+  it("verifies each transport event once with the verifyEvent option", async () => {
+    const verify = vi.fn(verifyEvent);
+    const { coordinator, published, bus } = await setup({ verifyEvent: verify });
+
+    await coordinator.listKeyPackages();
+
+    // Every event on the shared bus is either our own publication or a coordinator response
+    const verifiedIds = verify.mock.calls.map(([event]) => event.id);
+    expect(verifiedIds.length).toBeGreaterThan(0);
+    expect(new Set(verifiedIds).size).toBe(verifiedIds.length);
+    for (const event of published) expect(verifiedIds).toContain(event.id);
+    expect(bus.observed).toBe(true);
+  });
+
+  it("rejects transport events the verifyEvent option fails", async () => {
+    const { coordinator, published } = await setup({
+      verifyEvent: ((_event: NostrEvent) => false) as typeof verifyEvent,
+    });
+
+    await expect(coordinator.listKeyPackages()).rejects.toThrow();
+    expect(published).toHaveLength(0);
+  });
+
   it("round-trips real encrypted ContextVM calls with separate account and ephemeral identities", async () => {
     const { coordinator, context, options, calls, published, respond } = await setup();
     await expect(coordinator.listKeyPackages()).resolves.toEqual([{ pk: options.ownerPubkey, kp_ref: "package" }]);

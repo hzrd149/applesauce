@@ -64,6 +64,8 @@ export interface KehtoCordnCoordinatorOptions {
   signer: ISigner;
   /** The connection and per-request deadline in milliseconds (default 12000) */
   timeoutMs?: number;
+  /** A synchronous method that verifies event hashes and signatures, such as a WASM verifier (default nostr-tools verifyEvent) */
+  verifyEvent?: typeof verifyEvent;
 }
 
 /** An opaque MLS message stored by a Cordn coordinator */
@@ -131,6 +133,7 @@ export function createCordnCoordinator(
 ): KehtoCordnCoordinator {
   const relays = mergeRelaySets(options.relays);
   const timeoutMs = options.timeoutMs ?? 12000;
+  const verifyTransportEvent = options.verifyEvent ?? verifyEvent;
   if (![options.ownerPubkey, options.coordinatorPubkey].every((key) => /^[0-9a-f]{64}$/.test(key))) {
     throw new Error("Cordn requires hex account and coordinator public keys");
   }
@@ -190,10 +193,19 @@ export function createCordnCoordinator(
     },
   };
 
+  // Instances this coordinator has checked, so events the store re-emits after add are not verified twice
+  const verifiedEvents = new WeakSet<NostrEvent>();
+
   function isVerified(event: NostrEvent): boolean {
+    if (verifiedEvents.has(event)) return true;
+
     // Verify a fresh object: the example store may use optimistic verification.
     const { id, pubkey, kind, created_at, tags, content, sig } = event;
-    return typeof sig === "string" && verifyEvent({ id, pubkey, kind, created_at, tags, content, sig });
+    const verified =
+      typeof sig === "string" && verifyTransportEvent({ id, pubkey, kind, created_at, tags, content, sig });
+
+    if (verified) verifiedEvents.add(event);
+    return verified;
   }
 
   function connection(identity: NostrSigner) {
@@ -216,9 +228,10 @@ export function createCordnCoordinator(
       },
       subscribe: async (filters, onEvent) => {
         assertActive();
-        const network = context.pool.subscription(relays, filters, { reconnect: true }).pipe(filter(isVerified));
+        const network = context.pool.subscription(relays, filters, { reconnect: true });
         const subscription = merge(context.eventStore.filters(filters), network)
           .pipe(
+            // Verify stored and network events once each before distinct so a forged copy can't shadow a valid one
             filter(isVerified),
             distinct((event) => event.id),
           )
