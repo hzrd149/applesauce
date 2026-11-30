@@ -18,7 +18,11 @@ export class AndroidNativeSigner implements ISigner {
   permissions: Permission[] = [];
 
   private pubkey: string | null = null;
-  verifyEvent: typeof verifyEvent = verifyEvent;
+  /** The default event verifier for new instances */
+  static verifyEvent: typeof verifyEvent = verifyEvent;
+
+  /** A synchronous method that verifies event hashes and signatures returned by the signer */
+  verifyEvent: typeof verifyEvent;
 
   nip04: {
     encrypt: (pubkey: string, plaintext: string) => Promise<string>;
@@ -29,8 +33,16 @@ export class AndroidNativeSigner implements ISigner {
     decrypt: (pubkey: string, ciphertext: string) => Promise<string>;
   };
 
-  constructor(packageName: string, pubkey?: string) {
+  constructor(
+    packageName: string,
+    pubkey?: string,
+    options?: {
+      /** A synchronous method that verifies event hashes and signatures returned by the signer */
+      verifyEvent?: typeof verifyEvent;
+    },
+  ) {
     this.packageName = packageName;
+    this.verifyEvent = options?.verifyEvent ?? AndroidNativeSigner.verifyEvent;
     this.pubkey = pubkey ?? null;
 
     this.nip04 = {

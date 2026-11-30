@@ -52,13 +52,21 @@ export class SerialPortSigner implements ISigner {
     return !!this.writer;
   }
 
-  verifyEvent: typeof verifyEvent = verifyEvent;
+  /** The default event verifier for new instances */
+  static verifyEvent: typeof verifyEvent = verifyEvent;
+
+  /** A synchronous method that verifies event hashes and signatures returned by the signer */
+  verifyEvent: typeof verifyEvent;
   nip04: {
     encrypt: (pubkey: string, plaintext: string) => Promise<string>;
     decrypt: (pubkey: string, ciphertext: string) => Promise<string>;
   };
 
-  constructor() {
+  constructor(options?: {
+    /** A synchronous method that verifies event hashes and signatures returned by the signer */
+    verifyEvent?: typeof verifyEvent;
+  }) {
+    this.verifyEvent = options?.verifyEvent ?? SerialPortSigner.verifyEvent;
     this.nip04 = {
       encrypt: this.nip04Encrypt.bind(this),
       decrypt: this.nip04Decrypt.bind(this),

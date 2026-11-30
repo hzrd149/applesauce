@@ -7,6 +7,19 @@ export class ExtensionMissingError extends Error {}
 
 /** A signer that is a proxy for window.nostr */
 export class ExtensionSigner implements ISigner {
+  /** The default event verifier for new instances */
+  static verifyEvent: typeof verifyEvent = verifyEvent;
+
+  /** A synchronous method that verifies event hashes and signatures returned by the signer */
+  verifyEvent: typeof verifyEvent;
+
+  constructor(options?: {
+    /** A synchronous method that verifies event hashes and signatures returned by the signer */
+    verifyEvent?: typeof verifyEvent;
+  }) {
+    this.verifyEvent = options?.verifyEvent ?? ExtensionSigner.verifyEvent;
+  }
+
   get nip04() {
     return window.nostr?.nip04;
   }
@@ -30,7 +43,7 @@ export class ExtensionSigner implements ISigner {
   async signEvent(template: EventTemplate): Promise<VerifiedEvent> {
     if (!window.nostr) throw new ExtensionMissingError("Signer extension missing");
     const event = await window.nostr.signEvent(template);
-    if (!verifyEvent(event)) throw new Error("Extension returned an invalid event");
+    if (!this.verifyEvent(event)) throw new Error("Extension returned an invalid event");
     return event;
   }
 }

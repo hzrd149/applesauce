@@ -19,7 +19,11 @@ export class AmberClipboardSigner implements ISigner {
   private pendingRequest: Deferred<string> | null = null;
   public pubkey?: string;
 
-  verifyEvent: typeof verifyEvent = verifyEvent;
+  /** The default event verifier for new instances */
+  static verifyEvent: typeof verifyEvent = verifyEvent;
+
+  /** A synchronous method that verifies event hashes and signatures returned by the signer */
+  verifyEvent: typeof verifyEvent;
 
   nip04: {
     encrypt: (pubkey: string, plaintext: string) => Promise<string>;
@@ -30,7 +34,11 @@ export class AmberClipboardSigner implements ISigner {
     decrypt: (pubkey: string, ciphertext: string) => Promise<string>;
   };
 
-  constructor() {
+  constructor(options?: {
+    /** A synchronous method that verifies event hashes and signatures returned by the signer */
+    verifyEvent?: typeof verifyEvent;
+  }) {
+    this.verifyEvent = options?.verifyEvent ?? AmberClipboardSigner.verifyEvent;
     document.addEventListener("visibilitychange", this.onVisibilityChange);
 
     this.nip04 = {

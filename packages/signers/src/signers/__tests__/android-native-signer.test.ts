@@ -23,6 +23,12 @@ beforeEach(() => {
 });
 
 describe("AndroidNativeSigner", () => {
+  it("uses the verifyEvent option over the static default", () => {
+    const verify = vi.fn(() => true) as unknown as typeof AndroidNativeSigner.verifyEvent;
+    expect(new AndroidNativeSigner(PACKAGE, PUBKEY, { verifyEvent: verify }).verifyEvent).toBe(verify);
+    expect(new AndroidNativeSigner(PACKAGE).verifyEvent).toBe(AndroidNativeSigner.verifyEvent);
+  });
+
   it("skips the getPublicKey request when the pubkey was seeded", async () => {
     const signer = new AndroidNativeSigner(PACKAGE, PUBKEY);
 

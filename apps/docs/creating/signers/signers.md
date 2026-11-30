@@ -142,3 +142,12 @@ The [`AmberClipboardSigner`](https://applesauce.build/typedoc/classes/applesauce
 
 > [!WARNING]
 > This signer can NOT work in the background and always requires direct user approval
+
+## Custom event verification
+
+`ExtensionSigner`, `AndroidNativeSigner`, `SerialPortSigner`, and `AmberClipboardSigner` check events returned by the external signer with nostr-tools by default. Pass a faster synchronous verifier, such as a WASM one, with the `verifyEvent` constructor option or set a static default for new instances:
+
+```ts
+ExtensionSigner.verifyEvent = wasmVerifyEvent;
+const signer = new ExtensionSigner({ verifyEvent: wasmVerifyEvent });
+```
