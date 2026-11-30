@@ -2626,6 +2626,65 @@ describe("concurrent AUTH attempts", () => {
     expect(relay.isAuthenticated(user.pubkey)).toBe(true);
   });
 
+  it("keeps an accepted identity when a later same-key attempt is cancelled", async () => {
+    const user = new FakeUser();
+    const signer = distinctSigner(user);
+    await connectWithChallenge("c1");
+
+    const first = relay.authenticate(signer);
+    const firstFrame = (await server.nextMessage) as ["AUTH", NostrEvent];
+    const controller = new AbortController();
+    const second = relay.authenticate(signer, { signal: controller.signal }).catch((error) => error);
+    await server.nextMessage;
+
+    server.send(["OK", firstFrame[1].id, true, ""]);
+    expect((await first).ok).toBe(true);
+
+    controller.abort();
+    expect(await second).toMatchObject({ name: "AbortError" });
+    expect(relay.isAuthenticated(user.pubkey)).toBe(true);
+  });
+
+  it("lets overlapping multi-key handlers finish with delayed OKs and a bounded number of AUTH frames", async () => {
+    const alice = new FakeUser();
+    const bob = new FakeUser();
+    const signers = [pinnedSigner(alice), pinnedSigner(bob)];
+    const onAuthRequired = vi.fn(async (context: RelayAuthContext) => {
+      await Promise.all(signers.map((signer) => context.relay.authenticate(signer, { signal: context.signal })));
+    });
+    const waitForAuth = [alice.pubkey, bob.pubkey];
+
+    const reads = ["read-a", "read-b"].map((id) =>
+      subscribeSpyTo(relay.subscription({ kinds: [1] }, { id, waitForAuth, onAuthRequired })),
+    );
+    await expect(server).toReceiveMessage(["REQ", "read-a", { kinds: [1] }]);
+    await expect(server).toReceiveMessage(["REQ", "read-b", { kinds: [1] }]);
+    server.send(["AUTH", "c1"]);
+    server.send(["CLOSED", "read-a", "auth-required: protected"]);
+    server.send(["CLOSED", "read-b", "auth-required: protected"]);
+
+    // Answer every AUTH frame late, after both handlers have queued their attempts
+    let answeredUpTo = 0;
+    await vi.waitFor(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const messages = server.messages as unknown[][];
+      for (const message of messages.slice(answeredUpTo)) {
+        if (message[0] === "AUTH") server.send(["OK", (message[1] as NostrEvent).id, true, ""]);
+      }
+      answeredUpTo = messages.length;
+
+      const requests = messages.filter((message) => message[0] === "REQ");
+      expect(requests).toHaveLength(4);
+    });
+
+    // Identical AUTH events are serialized, so at most one frame per key per handler reaches the socket
+    const authFrames = (server.messages as unknown[][]).filter((m) => m[0] === "AUTH");
+    expect(authFrames.length).toBeGreaterThanOrEqual(2);
+    expect(authFrames.length).toBeLessThanOrEqual(4);
+    expect(relay.isAuthenticated(waitForAuth)).toBe(true);
+    for (const read of reads) expect(read.receivedError()).toBe(false);
+  });
+
   it("records the first acceptance when a later identical attempt is queued behind it", async () => {
     const user = new FakeUser();
     const signer = pinnedSigner(user);
