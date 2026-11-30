@@ -33,11 +33,11 @@ pnpm install applesauce-loaders
 
 ## Sync loader completeness
 
-`createSyncLoader` uses NIP-77 when available and otherwise paginates requests backward, including the oldest second again to recover events split across pages.
+`createSyncLoader` prefers NIP-77 set reconciliation and falls back to best-effort NIP-01 pagination when it is unavailable or fails. Pagination includes the oldest second again after full pages to recover events split across pages.
 
-`status.done` means all relays have finished working, not that every relay returned exhaustive history. Check each relay's `state` before advancing a durable history cursor:
+`status.done` means all relays have finished working, not that every relay returned exhaustive history. Check each relay's `state` and `method` to distinguish successful reconciliation from best-effort pagination:
 
-- `"complete"`: the range was exhausted under the relay's reported or demonstrated capacity, or negentropy finished successfully.
+- `"complete"`: the selected strategy finished successfully; pagination reached an empty page or the requested lower time bound, or negentropy finished successfully.
 - `"incomplete"`: a repeated timestamp boundary could not be exhausted; `incomplete.reason` is `"boundary"` and `incomplete.timestamp` identifies the first uncertain Unix second.
 - `"error"` or `"skipped"`: the relay failed or was excluded.
 
@@ -45,15 +45,15 @@ Handle `"incomplete"` in exhaustive state maps and switches alongside the other 
 
 Incomplete runs preserve received events and continue fetching older history, but later short or empty pages do not clear the uncertainty.
 
-Without a reported cap, the largest distinct, in-range page demonstrates a lower bound on capacity for this relay and acquisition. A later page below that bound can exhaust the range; duplicate frames cannot raise the bound, but still count against a page's result budget. This assumes a stable effective cap and consistent, exhaustive responses to the same filter family: a relay reducing its cap or withholding events can defeat the inference, just as it can misreport its limits. Capacity is never shared between relays or acquisitions, and never exceeds the requested page size.
+Pagination continues after every nonempty in-range page, including short pages, and retries the oldest timestamp inclusively. When that boundary yields no new events, it searches the preceding second; it stops on an empty in-range page or after checking the requested lower time bound. Reported relay limits clamp request sizes but do not determine when pagination stops.
 
-A singleton-only acquisition with no reported cap remains incomplete: it cannot distinguish one matching event from a relay capped at one that hides further events in that second. The same ambiguity holds when every event returned shares one second, even below the requested page size. Demonstrated capacity improves multi-second reads without resolving those cases.
+Repeated boundaries that fill the requested page size are reported as incomplete; duplicate frames and inclusive overlap count toward that size but are not emitted again. Unknown or inaccurate caps no longer prevent searching older history, but can still hide events within a single timestamp without a detectable full page. Consumers requiring set reconciliation should inspect `method === "negentropy"` rather than interpreting request completion as proof of exhaustive retrieval.
 
 ```ts
 const { status$, events$ } = createSyncLoader({ eventStore, pool })({ relays, filter });
 status$.subscribe(({ done, relays }) => {
   if (done && Object.values(relays).every((relay) => relay.state === "complete")) {
-    // Retrieved events can now be considered exhaustive for these relay responses.
+    // All strategies finished successfully; request results remain best-effort.
   }
 });
 ```

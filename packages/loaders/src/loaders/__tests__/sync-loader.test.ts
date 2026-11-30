@@ -55,27 +55,28 @@ function requestLoader(
 }
 
 describe("paginated request", () => {
-  it("pages backward until a short inclusive page establishes exhaustion", async () => {
+  it("pages backward through short pages until an empty page", async () => {
     const a = user.note("a", { created_at: 100 });
     const b = user.note("b", { created_at: 90 });
     const c = user.note("c", { created_at: 80 });
 
-    // The first distinct page demonstrates capacity two, so the short final page exhausts the range.
+    // Retry inclusively, then check for older history even after a short boundary page.
     const request: SyncRequestMethod = vi
       .fn()
       .mockReturnValueOnce(asyncOf(a, b))
       .mockReturnValueOnce(asyncOf(b, c))
-      .mockReturnValueOnce(asyncOf(c));
+      .mockReturnValueOnce(asyncOf(c))
+      .mockReturnValue(asyncOf());
 
     const events = await collect(requestLoader(request, 2).events$);
 
     expect(events.map((e) => e.content)).toEqual(["a", "b", "c"]);
-    expect(request).toHaveBeenCalledTimes(3);
+    expect(request).toHaveBeenCalledTimes(4);
     // The second call includes the oldest second so other events at that boundary can be recovered.
     expect((request as any).mock.calls[1][1]).toEqual([{ kinds: [1], authors: [user.pubkey], until: 90, limit: 2 }]);
   });
 
-  it("keeps paging past a short page from a relay that silently caps results", async () => {
+  it("continues through short pages when the relay has an unknown cap", async () => {
     const notes = [100, 90, 80, 70, 60].map((created_at) => user.note(String(created_at), { created_at }));
     // A relay without a NIP-11 max_limit that returns at most 2 events per REQ
     const request: SyncRequestMethod = vi.fn((_relay, [block]) =>
@@ -84,19 +85,24 @@ describe("paginated request", () => {
 
     const events = await collect(requestLoader(request, 3).events$);
 
-    expect(events.map((e) => e.content)).toEqual(["100", "90", "80", "70", "60"]);
+    expect(events).toEqual(notes);
+    expect(request).toHaveBeenCalledTimes(6);
   });
 
-  it("clamps the page size to the relay's max_limit and stops on a short page", async () => {
+  it("clamps the page size to the relay's max_limit and continues after a short page", async () => {
     const a = user.note("a", { created_at: 100 });
     const b = user.note("b", { created_at: 90 });
     const c = user.note("c", { created_at: 80 });
-    const request: SyncRequestMethod = vi.fn().mockReturnValueOnce(asyncOf(a, b)).mockReturnValueOnce(asyncOf(c));
+    const request: SyncRequestMethod = vi
+      .fn()
+      .mockReturnValueOnce(asyncOf(a, b))
+      .mockReturnValueOnce(asyncOf(c))
+      .mockReturnValue(asyncOf());
 
     const events = await collect(requestLoader(request, 500, undefined, 2).events$);
 
     expect(events.map((e) => e.content)).toEqual(["a", "b", "c"]);
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenCalledTimes(3);
     expect((request as any).mock.calls[0][1]).toEqual([{ kinds: [1], authors: [user.pubkey], limit: 2 }]);
   });
 
@@ -151,13 +157,13 @@ describe("paginated request", () => {
     const older = user.note("older", { created_at: 80 });
     const filter: Filter = { kinds: [1], authors: [user.pubkey], since: 90, until: 100 };
 
-    // The relay ignores since/until, but the filtered in-window page is short and completes
+    // The relay ignores since/until; advancing past the repeated boundary yields no in-window events.
     const request: SyncRequestMethod = vi.fn().mockReturnValue(asyncOf(newer, inRange, older));
 
     const events = await collect(requestLoader(request, 3, filter, 3).events$);
 
     expect(events.map((e) => e.content)).toEqual(["in range"]);
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(3);
   });
 
   it("counts repeated wire events toward the cap without inflating progress", async () => {
@@ -182,12 +188,13 @@ describe("paginated request", () => {
       .mockReturnValueOnce(asyncOf(a, b))
       .mockReturnValueOnce(asyncOf(b, c))
       .mockReturnValueOnce(asyncOf(c, a))
-      .mockReturnValueOnce(asyncOf(older));
+      .mockReturnValueOnce(asyncOf(older))
+      .mockReturnValue(asyncOf());
     const result = requestLoader(request, 2, undefined, 2);
     const [events, statuses] = await Promise.all([collect(result.events$), collect(result.status$)]);
 
     expect(events).toEqual([a, b, c, older]);
-    expect(request).toHaveBeenCalledTimes(4);
+    expect(request).toHaveBeenCalledTimes(5);
     expect(statuses.at(-1)?.relays["wss://relay/"]).toMatchObject({
       state: "incomplete",
       count: 4,
@@ -272,42 +279,42 @@ describe.each([false, true])("request boundary coverage (negentropy fallback: %s
     expect(final.state).toBe("complete");
   });
 
-  it("does not trust short boundary pages when the relay cap is unknown", async () => {
+  it("continues older history past a silently capped timestamp boundary", async () => {
     const { events, final, notes } = await load([110, 100, 100, 100, 90], { cap: 2, knownCap: false });
 
     expect(events).toEqual([notes[0], notes[1], notes[2], notes[4]]);
-    expect(final.state).toBe("incomplete");
-    expect(final.incomplete).toEqual({ reason: "boundary", timestamp: 100 });
+    expect(final.state).toBe("complete");
+    expect(final.incomplete).toBeUndefined();
   });
 
-  it("exhausts a short final boundary below previously demonstrated capacity without a reported cap", async () => {
-    const { events, final, notes } = await load([110, 100, 90, 80, 70], { cap: 2, knownCap: false });
+  it("completes multi-page reads without a reported cap", async () => {
+    const { events, final, notes } = await load([110, 100, 90, 80, 70], { knownCap: false });
 
     expect(events).toEqual(notes);
     expect(final.state).toBe("complete");
     expect(final.incomplete).toBeUndefined();
   });
 
-  it("keeps a singleton-only acquisition incomplete when no larger capacity was demonstrated", async () => {
+  it("completes a singleton-only acquisition without a reported cap", async () => {
     const { events, final, notes } = await load([100], { knownCap: false });
 
     expect(events).toEqual(notes);
-    expect(final.state).toBe("incomplete");
-    expect(final.incomplete).toEqual({ reason: "boundary", timestamp: 100 });
+    expect(final.state).toBe("complete");
+    expect(final.incomplete).toBeUndefined();
   });
 
-  it("keeps a silently clamped cap-one relay incomplete while continuing older history", async () => {
+  it("scans older seconds even with a silent cap of one", async () => {
     const { events, final, notes } = await load([110, 100, 90], { cap: 1, knownCap: false });
 
     expect(events).toEqual(notes);
-    expect(final.state).toBe("incomplete");
-    expect(final.incomplete).toEqual({ reason: "boundary", timestamp: 110 });
+    expect(final.state).toBe("complete");
+    expect(final.incomplete).toBeUndefined();
   });
 
-  it("does not clear a blocked second when later pages fall below demonstrated capacity", async () => {
-    const { events, final, notes } = await load([110, 110, 110, 100, 90], { cap: 2, knownCap: false });
+  it("does not clear a blocked second when later pages are short", async () => {
+    const { events, final, notes } = await load([110, 110, 110, 110, 100, 90], { knownCap: false });
 
-    expect(events).toEqual([notes[0], notes[1], notes[3], notes[4]]);
+    expect(events).toEqual([...notes.slice(0, 3), ...notes.slice(4)]);
     expect(final.state).toBe("incomplete");
     expect(final.incomplete).toEqual({ reason: "boundary", timestamp: 110 });
   });
@@ -409,7 +416,7 @@ describe("createSyncLoader", () => {
 
     await collect(events$);
 
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(3);
     const opts = (request as any).mock.calls[0][2] as SyncMethodOptions;
     expect(opts.waitForAuth).toBe(user.pubkey);
     // WR-03: the auth-phase wrapper is installed even when the caller supplied no onAuthRequired
@@ -475,7 +482,7 @@ describe("createSyncLoader", () => {
 
     await collect(events$);
 
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(3);
     const opts = (request as any).mock.calls[0][2] as SyncMethodOptions;
     expect(opts.waitForAuth).toBe(user.pubkey);
     expect(opts.authTimeout).toBe(5_000);
@@ -1317,7 +1324,7 @@ describe("createSyncLoader", () => {
     const events = await collect(events$);
 
     expect(events).toEqual([a]);
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(2);
   });
 
   it("maps only received sync results to loader events", async () => {
@@ -1407,6 +1414,7 @@ describe("sync progress watchdog", () => {
   it.each(["complete", "error", "unsubscribe", "disabled"] as const)("cleans up the watchdog on %s", async (ending) => {
     vi.useFakeTimers();
     const scheduleTimeout = vi.spyOn(globalThis, "setTimeout");
+    const scheduleInterval = vi.spyOn(globalThis, "setInterval");
     try {
       const source = new Subject<NostrEvent>();
       const loader = createSyncLoader({
@@ -1424,6 +1432,7 @@ describe("sync progress watchdog", () => {
 
       if (ending === "disabled") {
         expect(scheduleTimeout).not.toHaveBeenCalled();
+        expect(scheduleInterval).not.toHaveBeenCalled();
         await vi.advanceTimersByTimeAsync(1_000);
       } else {
         expect(vi.getTimerCount()).toBeGreaterThan(0);
@@ -1436,6 +1445,7 @@ describe("sync progress watchdog", () => {
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       scheduleTimeout.mockRestore();
+      scheduleInterval.mockRestore();
       vi.useRealTimers();
     }
   });
@@ -1443,6 +1453,8 @@ describe("sync progress watchdog", () => {
   it.each([false, true])("bounds timer allocations for duplicate event bursts (negentropy: %s)", async (negentropy) => {
     vi.useFakeTimers();
     const scheduleTimeout = vi.spyOn(globalThis, "setTimeout");
+    const scheduleInterval = vi.spyOn(globalThis, "setInterval");
+    const timerAllocations = () => scheduleTimeout.mock.calls.length + scheduleInterval.mock.calls.length;
     try {
       const events = Array.from({ length: 10_000 }, (_, index): NostrEvent => ({
         id: index.toString(16).padStart(64, "0"),
@@ -1465,17 +1477,18 @@ describe("sync progress watchdog", () => {
         loader({ relays: ["wss://one.test", "wss://two.test"], filter: { kinds: [1] } }).status$,
       );
       await vi.advanceTimersByTimeAsync(0);
-      const allocationsBeforeBurst = scheduleTimeout.mock.calls.length;
+      const allocationsBeforeBurst = timerAllocations();
 
       for (const event of events) source.next(event);
       source.complete();
 
       expect((await statuses).at(-1)?.loaded).toBe(10_000);
       // Includes the shared status timer, but must not grow with the 20,000 deliveries.
-      expect(scheduleTimeout.mock.calls.length - allocationsBeforeBurst).toBeLessThanOrEqual(3);
+      expect(timerAllocations() - allocationsBeforeBurst).toBeLessThanOrEqual(3);
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       scheduleTimeout.mockRestore();
+      scheduleInterval.mockRestore();
       vi.useRealTimers();
     }
   });
@@ -1483,6 +1496,8 @@ describe("sync progress watchdog", () => {
   it("extends the deadline for progress-only sync messages without allocating timers", async () => {
     vi.useFakeTimers();
     const scheduleTimeout = vi.spyOn(globalThis, "setTimeout");
+    const scheduleInterval = vi.spyOn(globalThis, "setInterval");
+    const timerAllocations = () => scheduleTimeout.mock.calls.length + scheduleInterval.mock.calls.length;
     try {
       const source = new Subject<{ type: "relay-failed"; from: string; error: Error }>();
       const request = vi.fn().mockReturnValue(NEVER);
@@ -1494,15 +1509,15 @@ describe("sync progress watchdog", () => {
       });
       const subscription = loader({ relays: ["wss://relay/"], filter: {}, timeout: 100 }).status$.subscribe();
       await vi.advanceTimersByTimeAsync(80);
-      const allocationsBeforeBurst = scheduleTimeout.mock.calls.length;
+      const allocationsBeforeBurst = timerAllocations();
 
       const progress = { type: "relay-failed" as const, from: "wss://other/", error: new Error("offline") };
       for (let index = 0; index < 10_000; index++) source.next(progress);
-      expect(scheduleTimeout.mock.calls.length).toBe(allocationsBeforeBurst);
+      expect(timerAllocations()).toBe(allocationsBeforeBurst);
 
       await vi.advanceTimersByTimeAsync(99);
       expect(request).not.toHaveBeenCalled();
-      expect(scheduleTimeout.mock.calls.length).toBe(allocationsBeforeBurst + 1);
+      expect(timerAllocations()).toBe(allocationsBeforeBurst + 1);
       await vi.advanceTimersByTimeAsync(1);
       expect(request).toHaveBeenCalledOnce();
 
@@ -1510,6 +1525,7 @@ describe("sync progress watchdog", () => {
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       scheduleTimeout.mockRestore();
+      scheduleInterval.mockRestore();
       vi.useRealTimers();
     }
   });

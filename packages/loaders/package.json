@@ -56,7 +56,8 @@
       "import": "./dist/helpers/*.js",
       "require": "./dist/helpers/*.js",
       "types": "./dist/helpers/*.d.ts"
-    }
+    },
+    "./helpers/internal/*": null
   },
   "dependencies": {
     "applesauce-core": "^7.1.0",
