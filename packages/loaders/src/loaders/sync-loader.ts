@@ -94,7 +94,7 @@ export type SyncAuthContext = {
 export type SyncAuthHandler = (context: SyncAuthContext) => void | Promise<void>;
 
 /**
- * NOTE: these three `name` strings are load-bearing wire between packages. They are coupled to
+ * NOTE: these `name` strings are load-bearing wire between packages. They are coupled to
  * Relay's terminal authentication errors have pinned `.name` values declared in
  * `packages/relay/src/relay.ts`. D-06 deliberately forbids importing those classes here, so this loader
  * duck-types against the exact strings instead — a rename in `relay.ts` must update this set in the same
@@ -106,6 +106,7 @@ const RELAY_AUTH_ERROR_NAMES = new Set([
   "AuthTimeoutError",
   "RelayAuthChallengeTimeoutError",
   "RelayAuthChallengeChangedError",
+  "RelayAuthChallengeStaleError",
 ]);
 
 /** The method a relay was loaded with */

@@ -181,6 +181,14 @@ export class RelayAuthChallengeChangedError extends Error {
   }
 }
 
+/** An AUTH event was withheld because the connection or challenge changed before it could be sent */
+export class RelayAuthChallengeStaleError extends Error {
+  constructor(public readonly url: string) {
+    super(`Authentication challenge for ${url} changed before AUTH could be sent`);
+    this.name = "RelayAuthChallengeStaleError";
+  }
+}
+
 /** A genuine negative OK verdict returned by a relay for an EVENT or AUTH frame. */
 export class RelayEventVerdictError extends Error {
   constructor(public readonly reason: string) {
@@ -233,17 +241,53 @@ function describeSocketError(event: unknown): string {
   return reason ? `: ${reason}` : "";
 }
 
-/** Converts WebSocket error events (which stringify as "[object ErrorEvent]") to a RelayConnectionError */
+/** The socket closed while an operation was waiting on it; keeps the close code, reason, and wasClean flag */
+export class RelayConnectionClosedError extends RelayConnectionError {
+  readonly code: number;
+  readonly reason: string;
+  readonly wasClean: boolean;
+
+  constructor(url: string, close: Pick<CloseEvent, "code" | "reason" | "wasClean">) {
+    super(url, close);
+    this.name = "RelayConnectionClosedError";
+    this.code = close.code;
+    this.reason = close.reason ?? "";
+    this.wasClean = close.wasClean;
+
+    const reasonSuffix = this.reason ? `: ${this.reason}` : "";
+    this.message = `Connection to ${url} closed (${this.code}${reasonSuffix})`;
+  }
+}
+
+/** Whether a value has the shape of a WebSocket CloseEvent */
+function isCloseEventLike(value: unknown): value is Pick<CloseEvent, "code" | "reason" | "wasClean"> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "wasClean" in value &&
+    typeof value.wasClean === "boolean" &&
+    "code" in value &&
+    typeof value.code === "number"
+  );
+}
+
+/** Converts WebSocket error and close events (which stringify as "[object Event]") to a RelayConnectionError */
 function toConnectionError(error: unknown, url: string): unknown {
   if (error instanceof Error) return error;
-  // Close events are left alone because retry predicates depend on them
+
+  // Close events keep code, reason, and wasClean so retry predicates can still read them
+  if (isCloseEventLike(error)) return new RelayConnectionClosedError(url, error);
+
   if (typeof error === "object" && error !== null && "type" in error && error.type === "error")
     return new RelayConnectionError(url, error);
+
   return error;
 }
 
 /** Whether an error represents a transport failure for which reconnecting can make progress. */
 function isReconnectableTransportError(error: unknown): error is CloseEvent | RelayConnectionError {
+  // A clean close was intentional, so reconnecting cannot make progress
+  if (error instanceof RelayConnectionClosedError) return !error.wasClean;
   if (error instanceof RelayConnectionError) return true;
 
   return (
@@ -402,6 +446,8 @@ export class Relay {
   /** In-memory identities prevent deterministic event IDs from aliasing separate logical attempts. */
   private authAttemptTokens = new Map<string, symbol>();
   private latestAuthAttempt: symbol | null = null;
+  /** Incremented whenever a socket closes so queued AUTH work can tell it belongs to an older connection */
+  private connectionGeneration = 0;
   /** Duplicate wire IDs are serialized because an OK frame cannot distinguish concurrent identical events. */
   private authEventQueues = new Map<string, Promise<void>>();
   /** The pubkeys that are currently authenticated on the connection, ordered oldest to most recent */
@@ -671,6 +717,9 @@ export class Relay {
 
         // Changed the connected state to false
         if (this.connected$.value) this.connected$.next(false);
+
+        // Any AUTH still queued for the closed socket must not reach the next one
+        this.connectionGeneration += 1;
 
         // Reset the state
         this.resetState();
@@ -1337,7 +1386,11 @@ export class Relay {
   }
 
   /** Shared readiness-aware one-frame/one-matching-OK exchange for EVENT and AUTH. */
-  private eventExchange(event: NostrEvent, verb: "EVENT" | "AUTH"): Observable<PublishResponse> {
+  private eventExchange(
+    event: NostrEvent,
+    verb: "EVENT" | "AUTH",
+    beforeSend?: () => void,
+  ): Observable<PublishResponse> {
     // D-01: each subscription creates one fresh listener and one write. Readiness is outside this
     // defer, so the fixed reply clock begins only after the socket is ready and the frame is written.
     return this.waitForReady(
@@ -1359,6 +1412,9 @@ export class Relay {
         );
 
         const control = defer(() => {
+          // Last chance to refuse a frame that became stale while it waited for its turn or for readiness
+          beforeSend?.();
+
           if (verb === "AUTH") this.authLog(`Sending AUTH event for pubkey ${event.pubkey}`);
           this.socket.next([verb, event]);
           return messages;
@@ -1391,12 +1447,28 @@ export class Relay {
     this.authAttemptTokens.set(event.pubkey, attempt);
     this.latestAuthAttempt = attempt;
 
+    // The connection and challenge this AUTH was created for; it must not be sent once either changes
+    const generation = this.connectionGeneration;
+    const challenge = this.challenge;
+    const assertFresh = () => {
+      const reconnected = this.connectionGeneration !== generation;
+      const challengeChanged = challenge !== null && this.challenge !== challenge;
+      if (!reconnected && !challengeChanged) return;
+
+      this.authLog(
+        `Withholding AUTH for ${event.pubkey}: ${reconnected ? "the connection was replaced" : "the challenge changed"} while it was queued`,
+      );
+      throw new RelayAuthChallengeStaleError(this.url);
+    };
+
     // Save the authentication event (deprecated mirror of the most recent AUTH attempt)
     this.authentication$.next(authEvent);
 
-    // Record the pending AUTH attempt keyed by pubkey (re-insert so key order reflects recency)
-    const { [event.pubkey]: _replaced, ...rest } = this.authentications$.value;
-    this.authentications$.next({ ...rest, [event.pubkey]: { event: authEvent, response: null } });
+    // Record the pending AUTH attempt keyed by pubkey (re-insert so key order reflects recency).
+    // An identity the relay already accepted on this connection stays in place until a reset.
+    const { [event.pubkey]: existing, ...rest } = this.authentications$.value;
+    if (existing?.response?.ok !== true)
+      this.authentications$.next({ ...rest, [event.pubkey]: { event: authEvent, response: null } });
 
     // D-10/WR-03: the "Sending AUTH event" line itself lives inside eventExchange()'s control defer (the
     // actual write side effect, guarded to the AUTH-verb path), not here — logging it here fired even
@@ -1416,16 +1488,18 @@ export class Relay {
     return from(previous.catch(() => {})).pipe(
       takeUntil(cancel$),
       switchMap(() =>
-        this.eventExchange(event, "AUTH").pipe(
+        this.eventExchange(event, "AUTH", assertFresh).pipe(
           takeUntil(cancel$),
           tap((result) => {
-            // Update keyed and deprecated mirrors only if this is still the latest logical attempt.
-            if (this.authAttemptTokens.get(event.pubkey) === attempt)
-              this.authentications$.next({
-                ...this.authentications$.value,
-                [event.pubkey]: { event: authEvent, response: result },
-              });
-            if (this.latestAuthAttempt === attempt) this.authenticationResponse$.next(result);
+            // A verdict from a replaced connection says nothing about the current one
+            if (this.connectionGeneration === generation) {
+              if (this.shouldRecordAuthResult(event.pubkey, attempt, result))
+                this.authentications$.next({
+                  ...this.authentications$.value,
+                  [event.pubkey]: { event: authEvent, response: result },
+                });
+              if (this.latestAuthAttempt === attempt) this.authenticationResponse$.next(result);
+            }
 
             // D-09: the connection track's result line — the relay's own OK message carried verbatim (only
             // bounded) as the "why", joined to the challenge/signing/sent lines above by the full pubkey.
@@ -1437,6 +1511,19 @@ export class Relay {
       ),
       finalize(() => releaseTurn()),
     );
+  }
+
+  /** Decides whether an AUTH verdict may update a pubkey's keyed state without erasing an accepted identity */
+  private shouldRecordAuthResult(pubkey: string, attempt: symbol, result: PublishResponse): boolean {
+    // Any acceptance on this connection is real, even when a newer attempt for the pubkey is still pending
+    if (result.ok) return true;
+
+    // A rejection must not erase an identity the relay already accepted on this connection
+    const alreadyAccepted = this.authentications$.value[pubkey]?.response?.ok === true;
+    if (alreadyAccepted) return false;
+
+    // An older rejection must not overwrite the pending state of a newer attempt
+    return this.authAttemptTokens.get(pubkey) === attempt;
   }
 
   /** Send an AUTH message. Can be called multiple times with events from different pubkeys to authenticate multiple users */
@@ -1539,7 +1626,16 @@ export class Relay {
             continue;
           }
 
-          return await bounded(lastValueFrom(this.authExchange(event, cancel$)));
+          try {
+            return await bounded(lastValueFrom(this.authExchange(event, cancel$)));
+          } catch (error) {
+            if (!(error instanceof RelayAuthChallengeStaleError)) throw error;
+
+            // The candidate went stale while queued or waiting for readiness, so wait for a fresh challenge
+            changes += 1;
+            this.authLog(`Queued AUTH candidate went stale; re-signing (${changes}/${retries})`);
+            if (changes > retries) throw new RelayAuthChallengeChangedError(this.url);
+          }
         }
       } finally {
         abandoned = true;
@@ -1877,6 +1973,7 @@ export class Relay {
 
     // Mark as disconnected since the close$ watcher has been torn down
     if (this.connected$.value) this.connected$.next(false);
+    this.connectionGeneration += 1;
 
     // Terminate the watchTower source: flip ready to false (trips the startReconnectTimer guard)
     // and complete it so a subscriber still holding the watchTower can't re-arm reconnect on teardown

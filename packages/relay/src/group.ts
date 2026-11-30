@@ -95,6 +95,7 @@ const RELAY_AUTH_ERROR_NAMES = new Set([
   "AuthTimeoutError",
   "RelayAuthChallengeTimeoutError",
   "RelayAuthChallengeChangedError",
+  "RelayAuthChallengeStaleError",
 ]);
 
 /** Convert an error to a PublishResponse */

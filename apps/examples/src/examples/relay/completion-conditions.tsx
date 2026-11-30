@@ -194,9 +194,7 @@ const toEntry = (m: GroupReqMessage, t: number, ignored?: Ignored): Entry => ({
     m.type === "ERROR"
       ? m.error instanceof Error
         ? m.error.message
-        : m.error instanceof CloseEvent
-          ? `connection closed (${m.error.code})`
-          : String(m.error)
+        : String(m.error)
       : m.type === "CLOSED"
         ? m.reason
         : undefined,

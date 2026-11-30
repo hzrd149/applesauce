@@ -3,7 +3,12 @@ import { normalizeURL } from "applesauce-core/helpers/url";
 import { BehaviorSubject, distinctUntilChanged, map, Observable, skip } from "rxjs";
 import { RelayGroupError } from "./group.js";
 import type { RelayPool } from "./pool.js";
-import { RelayConnectionError, RelayFirstResponseTimeoutError, type Relay } from "./relay.js";
+import {
+  RelayConnectionClosedError,
+  RelayConnectionError,
+  RelayFirstResponseTimeoutError,
+  type Relay,
+} from "./relay.js";
 
 /** A source of temporary relay exclusions for filtering operators */
 export interface RelayLivenessSource {
@@ -369,6 +374,8 @@ export class RelayLiveness implements RelayLivenessSource {
       error = outcome.error;
     }
     if (startedAt !== undefined && (this.successes.get(normalizeURL(relay)) ?? 0) > startedAt) return;
+    // A clean close was intentional and says nothing about the relay's health
+    if (error instanceof RelayConnectionClosedError && error.wasClean) return;
     if (
       error instanceof RelayConnectionError ||
       error instanceof RelayFirstResponseTimeoutError ||

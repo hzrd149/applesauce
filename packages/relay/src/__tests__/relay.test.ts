@@ -6,6 +6,8 @@ import { defer, finalize, firstValueFrom, mergeMap, NEVER, of, Subject, throwErr
 import { filter, repeat } from "rxjs/operators";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WS } from "vitest-websocket-mock";
+import { makeAuthEvent } from "nostr-tools/nip42";
+import type { EventTemplate } from "applesauce-core/helpers";
 
 import { Negentropy, NegentropyStorageVector } from "../lib/negentropy.js";
 import { RelayPool } from "../pool.js";
@@ -17,8 +19,10 @@ import {
   AuthTimeoutError,
   Relay,
   RelayClosedError,
+  RelayConnectionClosedError,
   RelayConnectionError,
   RelayAuthChallengeChangedError,
+  RelayAuthChallengeStaleError,
   RelayAuthChallengeTimeoutError,
   RelayCountTimeoutError,
   RelayEventTimeoutError,
@@ -1446,6 +1450,47 @@ describe("request", () => {
     expect(attempts).toBe(1);
   });
 
+  it("does not reconnect a clean close wrapped as a typed error", async () => {
+    const close = new RelayConnectionClosedError("wss://test", { code: 1000, reason: "", wasClean: true });
+    let attempts = 0;
+    const source = defer(() => {
+      attempts += 1;
+      return throwError(() => close);
+    });
+    const spy = subscribeSpyTo(source.pipe((relay as any).customConnectionRetryOperator({ count: 1, delay: 0 })), {
+      expectErrors: true,
+    });
+
+    await spy.onError();
+    expect(spy.getError()).toBe(close);
+    expect(attempts).toBe(1);
+  });
+
+  it("rejects auth() with a typed error when the socket closes before OK", async () => {
+    subscribeSpyTo(relay.req({ kinds: [1] }, { id: "close-auth" }), { expectErrors: true });
+    await expect(server).toReceiveMessage(["REQ", "close-auth", { kinds: [1] }]);
+
+    const authEvent = { ...mockEvent, id: "close-auth-id" };
+    const result = relay.auth(authEvent).catch((error) => error);
+    await expect(server).toReceiveMessage(["AUTH", authEvent]);
+    server.close({ wasClean: false, code: 1006, reason: "relay crashed" });
+
+    const error = await result;
+    expect(error).toBeInstanceOf(RelayConnectionClosedError);
+    expect(error).toBeInstanceOf(RelayConnectionError);
+    expect(error.message).toBe("Connection to wss://test closed (1006: relay crashed)");
+  });
+
+  it("errors req() with a typed error when the socket closes", async () => {
+    const spy = subscribeSpyTo(relay.req({ kinds: [1] }, { id: "close-req" }), { expectErrors: true });
+    await expect(server).toReceiveMessage(["REQ", "close-req", { kinds: [1] }]);
+    server.close({ wasClean: false, code: 1006, reason: "relay crashed" });
+
+    await spy.onError();
+    expect(spy.getError()).toBeInstanceOf(RelayConnectionClosedError);
+    expect(spy.getError()).toMatchObject({ code: 1006, wasClean: false });
+  });
+
   it("reconnects unclean transport close errors", async () => {
     const close = { wasClean: false, code: 1006 };
     let attempts = 0;
@@ -2512,6 +2557,209 @@ describe("authenticate", () => {
     expect(relay.authenticationResponse).toBeNull();
     expect(relay.authenticated).toBe(false);
     expect(relay.authenticatedPubkeys).toEqual([]);
+  });
+});
+
+describe("concurrent AUTH attempts", () => {
+  /** Reads the NIP-42 challenge tag from an AUTH frame */
+  const challengeOf = (frame: unknown) =>
+    (frame as ["AUTH", NostrEvent])[1].tags.find((t) => t[0] === "challenge")?.[1];
+
+  /** A signer whose AUTH events never share an ID, even within the same second */
+  const distinctSigner = (user: FakeUser) => {
+    let offset = 0;
+    return {
+      signEvent: (draft: EventTemplate) => user.signEvent({ ...draft, created_at: draft.created_at + offset++ }),
+    };
+  };
+
+  /** A signer whose AUTH events share an ID whenever the challenge is the same */
+  const pinnedSigner = (user: FakeUser) => ({
+    signEvent: (draft: EventTemplate) => user.signEvent({ ...draft, created_at: 1_700_000_000 }),
+  });
+
+  async function connectWithChallenge(challenge: string) {
+    relay.reconnectTimer = () => timer(0);
+    subscribeSpyTo(relay.subscription({ kinds: [1] }, { id: "auth-race", reconnect: { count: 1, delay: 0 } }));
+    await expect(server).toReceiveMessage(["REQ", "auth-race", { kinds: [1] }]);
+    server.send(["AUTH", challenge]);
+    await firstValueFrom(relay.challenge$.pipe(filter((c) => c === challenge)));
+  }
+
+  it("keeps an accepted identity when a later same-key attempt is rejected", async () => {
+    const user = new FakeUser();
+    const signer = distinctSigner(user);
+    await connectWithChallenge("c1");
+
+    const first = relay.authenticate(signer);
+    const firstFrame = (await server.nextMessage) as ["AUTH", NostrEvent];
+    const second = relay.authenticate(signer);
+    const secondFrame = (await server.nextMessage) as ["AUTH", NostrEvent];
+
+    server.send(["OK", firstFrame[1].id, true, ""]);
+    expect((await first).ok).toBe(true);
+    expect(relay.isAuthenticated(user.pubkey)).toBe(true);
+
+    server.send(["OK", secondFrame[1].id, false, "restricted: nope"]);
+    expect((await second).ok).toBe(false);
+    expect(relay.isAuthenticated(user.pubkey)).toBe(true);
+    expect(relay.authentications[user.pubkey].response?.ok).toBe(true);
+  });
+
+  it("keeps an accepted identity when a later same-key attempt stalls", async () => {
+    relay.eventTimeout = 50;
+    const user = new FakeUser();
+    const signer = distinctSigner(user);
+    await connectWithChallenge("c1");
+
+    const first = relay.authenticate(signer);
+    const firstFrame = (await server.nextMessage) as ["AUTH", NostrEvent];
+    const second = relay.authenticate(signer);
+    await server.nextMessage; // deliberately never answered
+
+    server.send(["OK", firstFrame[1].id, true, ""]);
+    expect((await first).ok).toBe(true);
+
+    await expect(second).rejects.toBeInstanceOf(RelayEventTimeoutError);
+    expect(relay.isAuthenticated(user.pubkey)).toBe(true);
+  });
+
+  it("records the first acceptance when a later identical attempt is queued behind it", async () => {
+    const user = new FakeUser();
+    const signer = pinnedSigner(user);
+    await connectWithChallenge("c1");
+
+    const first = relay.authenticate(signer);
+    const firstFrame = (await server.nextMessage) as ["AUTH", NostrEvent];
+    const second = relay.authenticate(signer);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    server.send(["OK", firstFrame[1].id, true, ""]);
+    expect((await first).ok).toBe(true);
+    expect(relay.isAuthenticated(user.pubkey)).toBe(true);
+
+    const secondFrame = (await server.nextMessage) as ["AUTH", NostrEvent];
+    expect(secondFrame[1].id).toBe(firstFrame[1].id);
+    server.send(["OK", secondFrame[1].id, true, ""]);
+    expect((await second).ok).toBe(true);
+  });
+
+  it.each([
+    ["in order", false],
+    ["out of order", true],
+  ])("keeps both different-key identities when accepted %s", async (_label, reversed) => {
+    const alice = new FakeUser();
+    const bob = new FakeUser();
+    await connectWithChallenge("c1");
+
+    const aliceAuth = relay.authenticate(alice);
+    const aliceFrame = (await server.nextMessage) as ["AUTH", NostrEvent];
+    const bobAuth = relay.authenticate(bob);
+    const bobFrame = (await server.nextMessage) as ["AUTH", NostrEvent];
+
+    const frames = reversed ? [bobFrame, aliceFrame] : [aliceFrame, bobFrame];
+    for (const frame of frames) server.send(["OK", frame[1].id, true, ""]);
+    await Promise.all([aliceAuth, bobAuth]);
+
+    expect(relay.isAuthenticated([alice.pubkey, bob.pubkey])).toBe(true);
+  });
+
+  it("lets a read progress when its handler's AUTH succeeds alongside a rejected duplicate", async () => {
+    const user = new FakeUser();
+    const signer = distinctSigner(user);
+    const onAuthRequired = vi.fn(async () => {
+      const results = await Promise.allSettled([relay.authenticate(signer), relay.authenticate(signer)]);
+      expect(results.some((r) => r.status === "fulfilled" && r.value.ok)).toBe(true);
+    });
+
+    const spy = subscribeSpyTo(
+      relay.subscription({ kinds: [1] }, { id: "gated", waitForAuth: user.pubkey, onAuthRequired, authTimeout: 1000 }),
+    );
+    await expect(server).toReceiveMessage(["REQ", "gated", { kinds: [1] }]);
+    server.send(["AUTH", "c1"]);
+    server.send(["CLOSED", "gated", "auth-required: protected"]);
+
+    const firstFrame = (await server.nextMessage) as ["AUTH", NostrEvent];
+    const secondFrame = (await server.nextMessage) as ["AUTH", NostrEvent];
+    server.send(["OK", firstFrame[1].id, true, ""]);
+    server.send(["OK", secondFrame[1].id, false, "restricted: duplicate"]);
+
+    await expect(server).toReceiveMessage(["REQ", "gated", { kinds: [1] }]);
+    server.send(["EVENT", "gated", mockEvent]);
+    expect(spy.getValues()).toContainEqual(expect.objectContaining({ id: mockEvent.id }));
+    expect(relay.isAuthenticated(user.pubkey)).toBe(true);
+  });
+
+  it("re-signs a queued identical candidate instead of sending it with a replaced challenge", async () => {
+    const user = new FakeUser();
+    const signer = pinnedSigner(user);
+    await connectWithChallenge("c2");
+
+    const first = relay.authenticate(signer);
+    const firstFrame = (await server.nextMessage) as ["AUTH", NostrEvent];
+    const second = relay.authenticate(signer);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    server.send(["AUTH", "c3"]);
+    await firstValueFrom(relay.challenge$.pipe(filter((c) => c === "c3")));
+    server.send(["OK", firstFrame[1].id, true, ""]);
+    await first;
+
+    const secondFrame = await server.nextMessage;
+    expect(challengeOf(secondFrame)).toBe("c3");
+    server.send(["OK", (secondFrame as ["AUTH", NostrEvent])[1].id, true, ""]);
+    expect((await second).ok).toBe(true);
+  });
+
+  it("rejects a queued auth() whose challenge changed instead of sending it", async () => {
+    const user = new FakeUser();
+    await connectWithChallenge("c2");
+
+    const event = await pinnedSigner(user).signEvent(makeAuthEvent(relay.url, "c2"));
+    const first = relay.auth(event);
+    await server.nextMessage;
+    const second = relay.auth(event);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    server.send(["AUTH", "c3"]);
+    await firstValueFrom(relay.challenge$.pipe(filter((c) => c === "c3")));
+    server.send(["OK", event.id, true, ""]);
+    await first;
+
+    await expect(second).rejects.toBeInstanceOf(RelayAuthChallengeStaleError);
+    expect(server.messages.filter((m) => (m as unknown[])[0] === "AUTH")).toHaveLength(1);
+  });
+
+  it("never sends a queued AUTH from a closed socket on the reconnected socket", async () => {
+    const user = new FakeUser();
+    const signer = pinnedSigner(user);
+    await connectWithChallenge("old");
+
+    const first = relay.authenticate(signer).catch((error) => error);
+    await server.nextMessage;
+    const second = relay.authenticate(signer);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    server.close({ wasClean: false, code: 1006, reason: "relay crashed" });
+    await server.closed;
+    server = new WS("wss://test", { jsonProtocol: true });
+
+    // The in-flight exchange dies with its socket as a typed error
+    expect(await first).toBeInstanceOf(RelayConnectionClosedError);
+    expect(await first).toMatchObject({ code: 1006, reason: "relay crashed", wasClean: false });
+
+    // The resumed REQ is the first frame; nothing is sent with the old connection's challenge
+    await expect(server).toReceiveMessage(["REQ", "auth-race", { kinds: [1] }]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(server.messages).toEqual([["REQ", "auth-race", { kinds: [1] }]]);
+
+    server.send(["AUTH", "new"]);
+    const freshFrame = await server.nextMessage;
+    expect(challengeOf(freshFrame)).toBe("new");
+    server.send(["OK", (freshFrame as ["AUTH", NostrEvent])[1].id, true, ""]);
+    expect((await second).ok).toBe(true);
+    expect(relay.isAuthenticated(user.pubkey)).toBe(true);
+    relay.close();
   });
 });
 

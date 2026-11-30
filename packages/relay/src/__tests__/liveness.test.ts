@@ -3,7 +3,7 @@ import { BehaviorSubject, firstValueFrom, of, Subject, throwError } from "rxjs";
 import { RelayGroupError } from "../group.js";
 import { RelayPool } from "../pool.js";
 import type { Relay } from "../relay.js";
-import { RelayConnectionError, RelayFirstResponseTimeoutError } from "../relay.js";
+import { RelayConnectionClosedError, RelayConnectionError, RelayFirstResponseTimeoutError } from "../relay.js";
 import { ignoreUnhealthyRelays } from "../operators/liveness.js";
 import { RelayLiveness } from "../liveness.js";
 
@@ -127,6 +127,19 @@ describe("conservative failure evidence", () => {
     liveness.recordRequestFailure(relay, { name: "TimeoutError" });
     expect(liveness.getState(relay)).toBeUndefined();
     liveness.recordRequestFailure(relay, new RelayConnectionError(relay));
+    expect(liveness.isInBackoff(relay)).toBe(true);
+  });
+
+  it("treats only unclean socket closes as offline evidence", () => {
+    liveness.recordRequestFailure(
+      relay,
+      new RelayConnectionClosedError(relay, { code: 1000, reason: "", wasClean: true }),
+    );
+    expect(liveness.getState(relay)).toBeUndefined();
+    liveness.recordRequestFailure(
+      relay,
+      new RelayConnectionClosedError(relay, { code: 1006, reason: "", wasClean: false }),
+    );
     expect(liveness.isInBackoff(relay)).toBe(true);
   });
 
