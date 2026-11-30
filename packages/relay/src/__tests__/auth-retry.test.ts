@@ -112,7 +112,60 @@ describe("authRetry", () => {
     ctrl.fail("auth-required: please authenticate");
 
     expect(onAuthRequired).toHaveBeenCalledTimes(1);
-    expect(onAuthRequired).toHaveBeenCalledWith({ ...FAKE_CONTEXT, reason: "auth-required: please authenticate" });
+    expect(onAuthRequired).toHaveBeenCalledWith({
+      ...FAKE_CONTEXT,
+      reason: "auth-required: please authenticate",
+      signal: expect.any(AbortSignal),
+    });
+  });
+
+  it("keeps the handler signal open while the phase runs and aborts it once the phase resolves", async () => {
+    const ctrl = makeControllableSource<number>();
+    const satisfied = new Subject<boolean>();
+    let signal: AbortSignal | undefined;
+    const onAuthRequired = vi.fn((context: RelayAuthContext) => {
+      signal = context.signal;
+    });
+    subscribeSpyTo(ctrl.source.pipe(authRetry(baseConfig({ onAuthRequired, authSatisfied$: () => satisfied }))));
+
+    ctrl.fail("auth-required: need");
+    expect(signal?.aborted).toBe(false);
+
+    satisfied.next(true);
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("aborts the handler signal when the consumer unsubscribes during the handler", async () => {
+    const ctrl = makeControllableSource<number>();
+    let signal: AbortSignal | undefined;
+    const onAuthRequired = vi.fn((context: RelayAuthContext) => {
+      signal = context.signal;
+      return new Promise<void>(() => {});
+    });
+    const spy = subscribeSpyTo(ctrl.source.pipe(authRetry(baseConfig({ onAuthRequired }))));
+
+    ctrl.fail("auth-required: need");
+    expect(signal?.aborted).toBe(false);
+
+    spy.unsubscribe();
+    expect(signal?.aborted).toBe(true);
+    expect(signal?.reason).toBeInstanceOf(DOMException);
+  });
+
+  it("aborts the handler signal when the phase times out", async () => {
+    const ctrl = makeControllableSource<number>();
+    let signal: AbortSignal | undefined;
+    const onAuthRequired = vi.fn((context: RelayAuthContext) => {
+      signal = context.signal;
+      return new Promise<void>(() => {});
+    });
+    const spy = subscribeSpyTo(ctrl.source.pipe(authRetry(baseConfig({ onAuthRequired, authTimeout: 20 }))), {
+      expectErrors: true,
+    });
+
+    ctrl.fail("auth-required: need");
+    await spy.onError();
+    expect(signal?.aborted).toBe(true);
   });
 
   it("subscribes the source exactly twice (authRetries + 1) against a persistently-signalling source", async () => {

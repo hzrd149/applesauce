@@ -93,6 +93,8 @@ export type RelayAuthContext = {
   missingPubkeys: string[] | null;
   /** The machine-readable reason string reported by the relay */
   reason: string;
+  /** Aborted when this auth phase ends, so a handler can pass it to {@link Relay.authenticate} and stop unwanted AUTH */
+  signal: AbortSignal;
 };
 
 /** A caller-supplied callback invoked when a relay signals that authentication is required */

@@ -30,7 +30,7 @@ import {
   SyncDirection,
 } from "../relay.js";
 import { RelayCountResponseError } from "../helpers/count.js";
-import { RelayInformation } from "../types";
+import { RelayAuthContext, RelayInformation } from "../types";
 import { withDebugCapture } from "./debug-capture.js";
 import { FakeUser } from "./fake-user.js";
 
@@ -1317,6 +1317,7 @@ describe("operation-scoped EVENT/PUBLISH auth (13-05)", () => {
       requirement: true,
       missingPubkeys: null,
       reason: "auth-required: need to authenticate",
+      signal: expect.any(AbortSignal),
     });
   });
 
@@ -1798,6 +1799,7 @@ describe("operation-scoped REQ auth (13-02)", () => {
       requirement: true,
       missingPubkeys: null,
       reason: "auth-required: need to authenticate",
+      signal: expect.any(AbortSignal),
     });
 
     spy.unsubscribe();
@@ -2690,6 +2692,37 @@ describe("concurrent AUTH attempts", () => {
     expect(relay.isAuthenticated(user.pubkey)).toBe(true);
   });
 
+  it("stops a multi-key handler from sending further AUTH once its read is gone", async () => {
+    const alice = new FakeUser();
+    const bob = new FakeUser();
+    let handlerResult: Promise<unknown> | undefined;
+    const onAuthRequired = vi.fn((context: RelayAuthContext) => {
+      handlerResult = (async () => {
+        await context.relay.authenticate(alice, { signal: context.signal });
+        await context.relay.authenticate(bob, { signal: context.signal });
+      })().catch((error) => error);
+      return handlerResult as Promise<void>;
+    });
+
+    const spy = subscribeSpyTo(
+      relay.subscription({ kinds: [1] }, { id: "multi-key", waitForAuth: [alice.pubkey, bob.pubkey], onAuthRequired }),
+    );
+    await expect(server).toReceiveMessage(["REQ", "multi-key", { kinds: [1] }]);
+    server.send(["AUTH", "c1"]);
+    server.send(["CLOSED", "multi-key", "auth-required: protected"]);
+
+    const aliceFrame = (await server.nextMessage) as ["AUTH", NostrEvent];
+    expect(aliceFrame[1].pubkey).toBe(alice.pubkey);
+
+    // The read goes away while alice's AUTH is still waiting for OK
+    spy.unsubscribe();
+    expect(await handlerResult).toMatchObject({ name: "AbortError" });
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const authFrames = server.messages.filter((m) => (m as unknown[])[0] === "AUTH");
+    expect(authFrames).toHaveLength(1);
+  });
+
   it("re-signs a queued identical candidate instead of sending it with a replaced challenge", async () => {
     const user = new FakeUser();
     const signer = pinnedSigner(user);
@@ -3233,6 +3266,7 @@ describe("operation-scoped COUNT auth (13-04)", () => {
       requirement: true,
       missingPubkeys: null,
       reason: "auth-required: need to authenticate",
+      signal: expect.any(AbortSignal),
     });
 
     spy.unsubscribe();

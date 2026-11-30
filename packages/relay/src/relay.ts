@@ -1016,7 +1016,7 @@ export class Relay {
     request: RelayAuthWireRequest,
     requirement: AuthRequirement,
     reason: string,
-  ): RelayAuthContext {
+  ): Omit<RelayAuthContext, "signal"> {
     return {
       relay: this,
       url: this.url,

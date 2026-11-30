@@ -65,7 +65,7 @@ Relays refuse individual requests with `auth-required:`, so each request handles
 
 ```typescript
 relay.subscription(filters, {
-  onAuthRequired: ({ relay }) => relay.authenticate(signer),
+  onAuthRequired: ({ relay, signal }) => relay.authenticate(signer, { signal }),
   waitForAuth: pubkey, // default `true`: any authenticated user
   authTimeout: 30_000,
 });
@@ -79,7 +79,7 @@ When the relay refuses the request, it calls `onAuthRequired`, waits up to `auth
 | Nobody authenticated within `authTimeout` | `AuthTimeoutError`  |
 | `onAuthRequired` threw or rejected        | `AuthHandlerError`  |
 
-The handler context also includes the `challenge`, the refused `request`, the relay's `reason` and the `missingPubkeys` for the requirement. The raw `event()` and `negentropy()` methods do not retry and error with `AuthRequiredError` when refused.
+The handler context also includes the `challenge`, the refused `request`, the relay's `reason` and the `missingPubkeys` for the requirement. Its `signal` aborts when the auth phase ends, including when the request is unsubscribed or times out, so pass it to `authenticate()` to stop AUTH work nobody is waiting for. The raw `event()` and `negentropy()` methods do not retry and error with `AuthRequiredError` when refused.
 
 ## Multiple users on one connection
 
@@ -114,6 +114,7 @@ For operation-owned authentication requests and batch approval, see [Messaging C
 ## Best Practices
 
 - Prefer `authenticate()` over `auth()` unless you need to build the AUTH event yourself.
+- Pass the handler context's `signal` to every `authenticate()` call inside `onAuthRequired`.
 - Pass an `AbortSignal` when authentication belongs to a cancellable view or operation.
 - Treat `ok: false` as the relay's verdict, and catch rejections for signer, timeout, abort and connection failures.
 - Use `waitForAuth` with specific pubkeys when a request only makes sense for those users.

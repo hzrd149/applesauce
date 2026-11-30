@@ -284,7 +284,7 @@ export type AuthRetryConfig<T> = {
   /** Returns the relay's refusal reason when an error means auth is required, or undefined for any other error */
   authRequiredReason: (error: unknown) => string | undefined;
   /** Builds the {@link RelayAuthContext} handed to `onAuthRequired` for a given CLOSED/NEG-ERR reason */
-  buildContext: (reason: string) => RelayAuthContext;
+  buildContext: (reason: string) => Omit<RelayAuthContext, "signal">;
   /** Maps an {@link AuthRequirement} to an observable of whether it is currently satisfied */
   authSatisfied$: (requirement: AuthRequirement) => Observable<boolean>;
   /**
@@ -323,7 +323,9 @@ export function authRetry<T>(config: AuthRetryConfig<T>): MonoTypeOperatorFuncti
         // D-05: hoisted above both early returns so even a short-circuit path (opted out, retries
         // exhausted) still has a request label to log — buildContext is a pure assembly with no
         // side effects, so moving it earlier is safe.
-        const context = config.buildContext(reason);
+        // Ends with the phase (resolved, failed, timed out, or unsubscribed) so the handler can stop its AUTH work
+        const phaseController = new AbortController();
+        const context: RelayAuthContext = { ...config.buildContext(reason), signal: phaseController.signal };
         const requestLabel = describeWireRequest(context.request);
         // D-05/D-15: every operation-track line shares this one prefix and one call shape.
         function phaseLine(text: string): void {
@@ -402,7 +404,12 @@ export function authRetry<T>(config: AuthRetryConfig<T>): MonoTypeOperatorFuncti
             ),
           );
           // D-15/D-04: close the gate on every exit path (complete, error, unsubscribe)
-        }).pipe(finalize(() => config.gate.end()));
+        }).pipe(
+          finalize(() => {
+            config.gate.end();
+            phaseController.abort(new DOMException("The auth phase ended", "AbortError"));
+          }),
+        );
 
         // D-12/D-13/D-14: one clock covering handler execution plus the wait; fresh per phase
         const authTimeout = config.authTimeout;

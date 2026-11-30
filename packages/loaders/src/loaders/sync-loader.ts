@@ -58,7 +58,10 @@ export interface SyncAuthRelay {
   /** The relay's URL */
   url: string;
   /** Authenticate with the relay using a signer */
-  authenticate(signer: { signEvent: (event: EventTemplate) => NostrEvent | Promise<NostrEvent> }): Promise<unknown>;
+  authenticate(
+    signer: { signEvent: (event: EventTemplate) => NostrEvent | Promise<NostrEvent> },
+    opts?: { signal?: AbortSignal },
+  ): Promise<unknown>;
   /** Send an already-signed AUTH event directly */
   auth(event: NostrEvent): Promise<unknown>;
 }
@@ -85,6 +88,8 @@ export type SyncAuthContext = {
   missingPubkeys: string[] | null;
   /** The machine-readable reason string reported by the relay */
   reason: string;
+  /** Aborted when this auth phase ends, so a handler can stop unwanted AUTH work */
+  signal?: AbortSignal;
 };
 
 /**
