@@ -1,5 +1,5 @@
 import { EventStore } from "applesauce-core";
-import { compileFilters, FilterMatcher, NostrEvent, verifyEvent } from "applesauce-core/helpers";
+import { compileFilters, FilterMatcher, NostrEvent } from "applesauce-core/helpers";
 import { createServer } from "http";
 import { WebSocket, WebSocketServer } from "ws";
 import { BetterSqlite3EventDatabase } from "./better-sqlite3/event-database.js";
@@ -8,9 +8,6 @@ import { FilterWithSearch } from "./helpers/search.js";
 // Create the event store with SQLite backend
 const database = new BetterSqlite3EventDatabase(process.env.DATABASE_PATH || ":memory:");
 const eventStore = new EventStore({ database });
-
-// Set validation method for event store
-eventStore.verifyEvent = verifyEvent;
 
 // Subscription management
 interface Subscription {
