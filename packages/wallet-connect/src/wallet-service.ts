@@ -62,6 +62,8 @@ export interface WalletServiceOptions<
   secret?: Uint8Array;
   /** The client's public key (used for restoring the service) */
   client?: string;
+  /** The state from the client's nostr+walletauth URI to echo in the info event */
+  state?: string;
   /** A method for getting the general wallet information (Can be overwritten if get_info is set in handlers) */
   getInfo?: () => Promise<WalletServiceInfo>;
   /** Map of method handlers */
@@ -110,6 +112,9 @@ export class WalletService<Methods extends TWalletMethod = CommonWalletMethods> 
   /** The client's public key */
   public client: string;
 
+  /** The state from the client's nostr+walletauth URI */
+  public readonly state?: string;
+
   /** Shared observable for all wallet request events */
   protected events$: Observable<WalletRequestEvent> | null = null;
 
@@ -123,6 +128,7 @@ export class WalletService<Methods extends TWalletMethod = CommonWalletMethods> 
     this.relays = options.relays;
     this.signer = options.signer;
     this.handlers = options.handlers;
+    this.state = options.state;
 
     // Set the client's secret and public key
     if (options.secret) {
@@ -263,7 +269,7 @@ export class WalletService<Methods extends TWalletMethod = CommonWalletMethods> 
     try {
       // Tell the client which relay to use if there is only one (for nostr+walletauth URI connections)
       const overrideRelay = this.relays.length === 1 ? this.relays[0] : undefined;
-      const event = await WalletInfoFactory.create<Methods>(this.support, this.client, overrideRelay)
+      const event = await WalletInfoFactory.create<Methods>(this.support, this.client, overrideRelay, this.state)
         .as(this.signer)
         .sign();
       await this.publishMethod(this.relays, event);
@@ -406,6 +412,7 @@ export class WalletService<Methods extends TWalletMethod = CommonWalletMethods> 
     return new WalletService<Methods>({
       ...options,
       client: authURI.client,
+      state: authURI.state,
       relays,
     });
   }

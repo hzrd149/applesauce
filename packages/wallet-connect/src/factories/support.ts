@@ -12,11 +12,14 @@ export class WalletInfoFactory extends EventFactory<typeof WALLET_INFO_KIND, Wal
     info: WalletSupport<Methods>,
     client?: string,
     overrideRelay?: string,
+    state?: string,
   ): WalletInfoFactory {
-    const factory = new WalletInfoFactory((res) => res(blankEventTemplate(WALLET_INFO_KIND))).methods(info.methods);
-    if (info.encryption) factory.encryption(info.encryption);
-    if (info.notifications) factory.notifications(info.notifications);
-    if (client) factory.client(client, overrideRelay);
+    // Factory methods return a new factory, so each optional step must be reassigned
+    let factory = new WalletInfoFactory((res) => res(blankEventTemplate(WALLET_INFO_KIND))).methods(info.methods);
+    if (info.encryption) factory = factory.encryption(info.encryption);
+    if (info.notifications) factory = factory.notifications(info.notifications);
+    if (client) factory = factory.client(client, overrideRelay);
+    if (state) factory = factory.state(state);
     return factory;
   }
 
@@ -34,5 +37,10 @@ export class WalletInfoFactory extends EventFactory<typeof WALLET_INFO_KIND, Wal
 
   client(pubkey: string, relay?: string) {
     return this.chain((draft) => includeSingletonTag(relay ? ["p", pubkey, relay] : ["p", pubkey])(draft));
+  }
+
+  /** Sets the state from a nostr+walletauth URI so the client can authenticate the wallet service */
+  state(state: string) {
+    return this.chain((draft) => includeSingletonTag(["state", state])(draft));
   }
 }

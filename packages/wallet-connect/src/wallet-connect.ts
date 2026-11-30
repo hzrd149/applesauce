@@ -1,4 +1,4 @@
-import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
+import { bytesToHex, hexToBytes, randomBytes } from "@noble/hashes/utils.js";
 import { simpleTimeout } from "applesauce-core";
 import { EncryptionMethod } from "applesauce-core/helpers";
 import { EventSigner } from "applesauce-core";
@@ -102,6 +102,8 @@ export type WalletConnectOptions = NostrConnectionMethodsOptions & {
   timeout?: number;
   /** Whether to accept the relay hint from the wallet service */
   acceptRelayHint?: boolean;
+  /** The state of a pending nostr+walletauth connection (used for restoring a client waiting for the service) */
+  authState?: string;
 };
 
 export type WaitForPaidInvoice = MakeInvoiceMethod["response"]["result"] | LookupInvoiceMethod["request"]["params"];
@@ -110,6 +112,15 @@ export type WaitForPaidOptions = {
   /** Polling interval in milliseconds when payment_received notifications are not supported */
   pollInterval?: number;
 };
+
+/** Gets the relays a wallet service recommends in its info event, preferring NWC-08 relay tags over the legacy p tag hint */
+function getServiceRelayHints(event: NostrEvent): string[] {
+  const relays = event.tags.filter((t) => t[0] === "relay" && t[1]).map((t) => t[1]);
+  if (relays.length > 0) return relays;
+
+  const legacyRelay = event.tags.find((t) => t[0] === "p" && t[2])?.[2];
+  return legacyRelay ? [legacyRelay] : [];
+}
 
 export class WalletConnect<Methods extends TWalletMethod = CommonWalletMethods> {
   /** A fallback method to use for subscriptionMethod if none is passed in when creating the client */
@@ -136,6 +147,9 @@ export class WalletConnect<Methods extends TWalletMethod = CommonWalletMethods> 
 
   /** Whether to accept the relay hint from the wallet service */
   public acceptRelayHint: boolean;
+
+  /** The random state the wallet service must echo in its info event for nostr+walletauth connections */
+  public authState?: string;
 
   /** The wallet service public key ( unset if waiting for service ) */
   public service$ = new BehaviorSubject<string | undefined>(undefined);
@@ -171,6 +185,7 @@ export class WalletConnect<Methods extends TWalletMethod = CommonWalletMethods> 
     this.secret = options.secret;
     this.relays$.next(options.relays);
     this.acceptRelayHint = options.acceptRelayHint ?? true;
+    this.authState = options.authState;
     this.service$.next(options.service);
     this.defaultTimeout = options.timeout || 30000; // 30 second default timeout
 
@@ -241,6 +256,8 @@ export class WalletConnect<Methods extends TWalletMethod = CommonWalletMethods> 
 
     this.support$ = this.events$.pipe(
       filter((event) => event.kind === WALLET_INFO_KIND),
+      // Ignore unauthenticated info events seen while waiting for the service
+      filter((event) => event.pubkey === this.service),
       map((event) => getWalletSupport(event)),
       share({
         connector: () => new ReplaySubject<WalletSupport | null>(1),
@@ -263,15 +280,17 @@ export class WalletConnect<Methods extends TWalletMethod = CommonWalletMethods> 
           this.events$.pipe(
             // Only listen for wallet info events
             filter((event) => event.kind === WALLET_INFO_KIND),
+            // Anyone can publish an info event tagging the client, so only adopt an authenticated one
+            filter((event) => this.isAuthorizedServiceInfo(event)),
             // Set the service to the pubkey of the wallet info event
             tap((event) => {
               // Set the service to the pubkey of the wallet info event
               this.service$.next(event.pubkey);
 
-              // Switch to the relay from the service if its set
+              // Switch to the relays recommended by the service if they are set
               if (this.acceptRelayHint) {
-                const relay = event.tags.find((t) => t[0] === "p" && t[2])?.[2];
-                if (relay) this.relays$.next([relay]);
+                const relays = getServiceRelayHints(event);
+                if (relays.length > 0) this.relays$.next(relays);
               }
             }),
             // Get the service pubkey from the event
@@ -393,9 +412,26 @@ export class WalletConnect<Methods extends TWalletMethod = CommonWalletMethods> 
     });
   }
 
-  /** Gets the nostr+walletauth URI for the connection */
-  getAuthURI(parts?: Omit<WalletAuthURI<Methods>, "client" | "relays">): string {
-    return createWalletAuthURI<Methods>({ ...parts, client: getPublicKey(this.secret), relays: this.relays });
+  /** Gets the nostr+walletauth URI for the connection and generates the state the wallet service must echo */
+  getAuthURI(parts?: Omit<WalletAuthURI<Methods>, "client" | "relays" | "state">): string {
+    this.authState ??= bytesToHex(randomBytes(16));
+
+    return createWalletAuthURI<Methods>({
+      ...parts,
+      client: getPublicKey(this.secret),
+      relays: this.relays,
+      state: this.authState,
+    });
+  }
+
+  /** Checks if a wallet info event is signed and carries the state from the nostr+walletauth URI */
+  protected isAuthorizedServiceInfo(event: NostrEvent): boolean {
+    if (!verifyEvent(event)) return false;
+
+    // Without a known state the URI was created elsewhere, so only the signature can be checked
+    if (this.authState === undefined) return true;
+
+    return event.tags.some((t) => t[0] === "state" && t[1] === this.authState);
   }
 
   /** Wait for the wallet service to connect */

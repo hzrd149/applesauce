@@ -7,6 +7,8 @@ export interface WalletAuthURI<Methods extends TWalletMethod = CommonWalletMetho
   client: string;
   /** Required. URL of the relay where the client intends to communicate with the wallet service */
   relays: string[];
+  /** Random hex value the wallet service must echo in its info event so the client can authenticate it */
+  state?: string;
   /** The name of the client app (optional) */
   name?: string;
   /** The URL of an icon of the client app to display on the confirmation page (optional) */
@@ -58,6 +60,7 @@ export function parseWalletAuthURI<Methods extends TWalletMethod = CommonWalletM
   if (relays.length === 0) throw new Error("missing required relay parameter in authorization URI");
 
   // Parse optional parameters
+  const state = searchParams.get("state") ?? undefined;
   const name = searchParams.get("name") ?? undefined;
   const icon = searchParams.get("icon") ?? undefined;
   const returnTo = searchParams.get("return_to") ?? undefined;
@@ -92,6 +95,7 @@ export function parseWalletAuthURI<Methods extends TWalletMethod = CommonWalletM
   return {
     client,
     relays,
+    state,
     name,
     icon,
     returnTo,
@@ -121,6 +125,7 @@ export function createWalletAuthURI<Methods extends TWalletMethod = CommonWallet
   for (const relay of parts.relays) url.searchParams.append("relay", relay);
 
   // Add optional parameters
+  if (parts.state) url.searchParams.append("state", parts.state);
   if (parts.name) url.searchParams.append("name", parts.name);
   if (parts.icon) url.searchParams.append("icon", parts.icon);
   if (parts.returnTo) url.searchParams.append("return_to", parts.returnTo);

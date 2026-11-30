@@ -115,6 +115,13 @@ console.log("Connected to wallet service!");
 await wallet.getInfo();
 ```
 
+`getAuthURI()` adds a random `state` to the URI, and `waitForService()` only accepts a signed wallet info event that echoes it, so other users who see the client pubkey on the relay can't pose as the wallet. If the page may reload before the wallet responds, save `wallet.authState` and pass it back as the `authState` option.
+
+```typescript
+const wallet = new WalletConnect({ secret, relays, authState: saved.authState });
+await wallet.waitForService();
+```
+
 ### Relay Optimization
 
 By default, the `WalletConnect` client has `acceptRelayHint` enabled, which allows it to automatically switch to the recommended relay if the wallet service provides one. This only applies when using the `nostr+walletauth://` URIs to connect to the wallet service.
@@ -138,7 +145,7 @@ const service = await WalletService.fromAuthURI(authUri, {
 });
 ```
 
-When `acceptRelayHint` is enabled the client will switch to the single relay when the wallet service responds and includes a relay recommendation in the wallet support events
+When `acceptRelayHint` is enabled the client switches to the relays recommended in the authenticated wallet info event, read from `relay` tags or the legacy relay hint on the `p` tag.
 
 This optimization only applies to the `nostr+walletauth://` flow and is ignored when using `nostr+walletconnect://` connection strings.
 
