@@ -101,6 +101,7 @@ import {
   RelaySubscriptionOptions,
   RelaySubscriptionResponse,
   RelaySyncOptions,
+  SyncReceiveFilter,
   SyncMessage,
 } from "./types.js";
 
@@ -299,6 +300,18 @@ function isReconnectableTransportError(error: unknown): error is CloseEvent | Re
     "code" in error &&
     typeof error.code === "number"
   );
+}
+
+/** Builds the REQ filter for a batch of missing ids, keeping the caller's selector fields but never a limit */
+function buildReceiveFilter(syncFilter: Filter, receiveFilter: SyncReceiveFilter | undefined, ids: string[]): Filter {
+  let selectors: Filter = {};
+  if (receiveFilter === true) selectors = syncFilter;
+  else if (typeof receiveFilter === "function") selectors = receiveFilter(syncFilter);
+  else if (receiveFilter) selectors = receiveFilter;
+
+  // A limit would cap the batch below its id count, and the batch's own ids always win
+  const { limit: _limit, ids: _ids, ...fields } = selectors;
+  return { ...fields, ids };
 }
 
 /** Publish retries are deliberately limited to typed reply timeouts and reconnectable transport failures. */
@@ -1910,9 +1923,11 @@ export class Relay {
         const requestId = nanoid();
         const received = new Set<string>();
 
-        const transfer$ = this.req({ ids }, { id: requestId }).pipe(
+        const receiveFilter = buildReceiveFilter(filters, opts?.receiveFilter, ids);
+
+        const transfer$ = this.req(receiveFilter, { id: requestId }).pipe(
           // Run an auth phase if the relay refuses the request, then send it again
-          syncAuth<RelayReqMessage>(() => ({ verb: "REQ", id: requestId, filters: [{ ids }] }), isReqProgress),
+          syncAuth<RelayReqMessage>(() => ({ verb: "REQ", id: requestId, filters: [receiveFilter] }), isReqProgress),
           // The relay has nothing further for this id once it sends EOSE
           takeWhile((message) => message.type !== "EOSE"),
           // Keep only the events, dropping req()'s own OPEN bookkeeping message

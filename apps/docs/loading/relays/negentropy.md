@@ -39,7 +39,21 @@ relay.sync(eventStore, filter, SyncDirection.BOTH).subscribe({
 });
 ```
 
-The fourth argument takes `concurrency` (default 4), `batchSize` (default 500), `reconnect`, `signal` and the [auth options](./authentication#handling-auth-required-responses).
+The fourth argument takes `concurrency` (default 4), `batchSize` (default 500), `receiveFilter`, `reconnect`, `signal` and the [auth options](./authentication#handling-auth-required-responses).
+
+### Protected events
+
+Missing events are downloaded with `{ ids }` REQs. Relays that only serve protected events, such as gift wraps or DMs, to filters naming their `authors` or `#p` refuse those REQs even after AUTH. Use `receiveFilter` to add the selectors back:
+
+```typescript
+// Copy the sync filter onto every download REQ (limit is never copied)
+relay.sync(eventStore, { kinds: [1059], "#p": [pubkey] }, SyncDirection.RECEIVE, { receiveFilter: true });
+
+// Or copy only the fields the relay checks
+relay.sync(eventStore, filter, SyncDirection.RECEIVE, { receiveFilter: (f) => ({ "#p": f["#p"] }) });
+```
+
+Leave it unset for relays that authorize each event returned by an ID-only REQ. Copying `authors` there makes the relay require every listed author to be authenticated.
 
 ## Syncing with several relays
 

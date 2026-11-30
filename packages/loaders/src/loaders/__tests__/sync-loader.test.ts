@@ -524,6 +524,19 @@ describe("createSyncLoader", () => {
     expect(requestOpts).toBe(syncOpts);
   });
 
+  it("passes receiveFilter to the negentropy sync", async () => {
+    const eventStore = new EventStore();
+    const sync = vi.fn().mockReturnValue(of());
+    const request = vi.fn().mockReturnValue(of());
+    const getSupported = vi.fn().mockResolvedValue([1, 77]);
+    const receiveFilter = (f: typeof filter) => ({ authors: f.authors });
+
+    const loader = createSyncLoader({ eventStore, request, getSupported, sync });
+    await collect(loader({ relays: ["wss://relay/"], filter, receiveFilter }).events$);
+
+    expect(sync.mock.calls[0][2]).toMatchObject({ receiveFilter });
+  });
+
   it("uses a paginated request when the relay does not support NIP-77", async () => {
     const eventStore = new EventStore();
     const a = user.note("a");

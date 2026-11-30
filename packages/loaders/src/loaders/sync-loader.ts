@@ -174,6 +174,8 @@ export type SyncMethodOptions = {
   authRetries?: number;
   /** The max number of missing event ids a negentropy sync requests in a single REQ */
   batchSize?: number;
+  /** Extra fields for a negentropy sync's missing-event REQs; see {@link SyncLoadRequest.receiveFilter} */
+  receiveFilter?: true | Filter | ((filter: Filter) => Filter);
 };
 
 /** A method that makes a one-shot REQ to a single relay and completes on EOSE */
@@ -255,6 +257,11 @@ export type SyncLoadRequest = {
   filter: Filter;
   /** The page size for paginated REQ loading on relays without NIP-77 (default 500) */
   limit?: number;
+  /**
+   * Extra fields for the REQs a negentropy sync uses to fetch missing events, which are otherwise `{ ids }` only.
+   * Use it for relays that only serve protected events to filters naming their `authors` or `#p`; `true` copies `filter`.
+   */
+  receiveFilter?: true | Filter | ((filter: Filter) => Filter);
   /**
    * The max time in ms a single relay may take to make progress before it is errored: the time to the first
    * event, and the time between events. This bounds offline or unresponsive relays so the loader always
@@ -622,6 +629,7 @@ export function createSyncLoader(options: SyncLoaderOptions): SyncLoader {
     onAuthRequired,
     authTimeout,
     authRetries,
+    receiveFilter,
   }: SyncLoadRequest): SyncLoaderResult => {
     const log = baseLog.extend(nanoid(4));
 
@@ -629,7 +637,7 @@ export function createSyncLoader(options: SyncLoaderOptions): SyncLoader {
     const timeoutMs = parseTimeout(timeout);
 
     // Both strategies receive the same relay-local authentication options through their shared execution context.
-    const methodOptions: SyncMethodOptions = { waitForAuth, onAuthRequired, authTimeout, authRetries };
+    const methodOptions: SyncMethodOptions = { waitForAuth, onAuthRequired, authTimeout, authRetries, receiveFilter };
 
     // Build the combined work as a single lazy stream of events and status snapshots, with fresh state per run
     const work$ = new Observable<SyncRunMessage>((subscriber) => {

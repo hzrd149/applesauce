@@ -171,9 +171,20 @@ export type RelaySyncOptions = RelayAuthOptions & {
   concurrency?: number;
   /** Maximum number of missing event ids requested in a single REQ (default 500) */
   batchSize?: number;
+  /**
+   * Extra fields for the REQs that fetch missing events, which are otherwise `{ ids }` only. Use it for relays that
+   * only serve protected events to filters naming their `authors` or `#p`. `true` copies the sync filter.
+   * @note `ids` is always set by the sync and `limit` is never copied
+   * @example
+   * relay.sync(store, filter, SyncDirection.RECEIVE, { receiveFilter: (f) => ({ "#p": f["#p"] }) });
+   */
+  receiveFilter?: SyncReceiveFilter;
   /** Stops the sync when aborted, completing it rather than erroring it */
   signal?: AbortSignal;
 };
+
+/** Fields added to a sync's missing-event REQs: `true` copies the sync filter, or pass fields or a function of it */
+export type SyncReceiveFilter = true | Filter | ((filter: Filter) => Filter);
 
 export type SyncMessage =
   | { type: "received"; from: string; event: NostrEvent }

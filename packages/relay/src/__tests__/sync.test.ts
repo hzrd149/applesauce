@@ -1,3 +1,4 @@
+import type { Filter } from "applesauce-core/helpers/filter";
 import { subscribeSpyTo } from "@hirez_io/observer-spy";
 import type { NostrEvent } from "applesauce-core/helpers";
 import { defer, of, Subject } from "rxjs";
@@ -227,6 +228,27 @@ describe("sync scheduler", () => {
       { ids: ids.slice(2, 4) },
       { ids: ids.slice(4) },
     ]);
+  });
+
+  it.each([
+    ["copies the sync filter", true, { kinds: [1059], "#p": ["alice"], ids: [] as string[] }],
+    ["adds fixed fields", { authors: ["bob"] }, { authors: ["bob"], ids: [] as string[] }],
+    [
+      "derives fields from the sync filter",
+      (f: Filter) => ({ "#p": f["#p"] }),
+      { "#p": ["alice"], ids: [] as string[] },
+    ],
+  ])("receiveFilter %s without a limit or foreign ids", async (_label, receiveFilter, expected) => {
+    const ids = [event(700).id, event(701).id];
+    vi.spyOn(relay, "negentropy").mockReturnValue(of({ have: [], need: ids }));
+    const req = vi.spyOn(relay, "req").mockReturnValue(of({ type: "EOSE", from: relay.url, id: "selectors" }));
+    const syncFilter: Filter = { kinds: [1059], "#p": ["alice"], limit: 10, ids: ["foreign"] };
+
+    const spy = subscribeSpyTo(relay.sync([], syncFilter, SyncDirection.RECEIVE, { receiveFilter }));
+    await spy.onComplete();
+
+    const { ids: _syncIds, ...expectedFields } = expected;
+    expect(req.mock.calls.map(([filters]) => filters)).toEqual([{ ...expectedFields, ids }]);
   });
 
   it("requests missing ids in batches of 500 by default", async () => {

@@ -35,6 +35,8 @@ pnpm install applesauce-loaders
 
 `createSyncLoader` prefers NIP-77 set reconciliation and falls back to best-effort NIP-01 pagination when it is unavailable or fails. Pagination includes the oldest second again after full pages to recover events split across pages.
 
+Pass `receiveFilter` to add `authors` or `#p` to the REQs a NIP-77 sync uses to download missing events, for relays that protect events by those fields. See [Protected events](../relays/negentropy#protected-events).
+
 `status.done` means all relays have finished working, not that every relay returned exhaustive history. Check each relay's `state` and `method` to distinguish successful reconciliation from best-effort pagination:
 
 - `"complete"`: the selected strategy finished successfully; pagination reached an empty page or the requested lower time bound, or negentropy finished successfully.
