@@ -34,6 +34,7 @@ import { createEventLoaderForStore } from "applesauce-loaders/loaders";
 import { use$ } from "applesauce-react/hooks";
 import { PublishResponse, RelayPool } from "applesauce-relay";
 import type { ISigner } from "applesauce-signers";
+import { X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { BehaviorSubject, from, map, Observable, of, scan, shareReplay, startWith, tap } from "rxjs";
 import JsonBlock from "../../components/json-block";
@@ -97,7 +98,7 @@ function startPublish(event: NostrEvent, relays: string[], label: string): Publi
     tap((response) => response.ok && eventStore.add(event)),
     scan((all, response) => [...all, response], [] as PublishResponse[]),
     startWith([] as PublishResponse[]),
-    // Replay so the status panel can re-subscribe without publishing twice
+    // Replay so the sidebar status can re-subscribe without publishing twice
     shareReplay(1),
   );
   return { event, label, responses$ };
@@ -249,31 +250,28 @@ function PublishStatus({ job, relays, onDismiss }: { job: PublishJob; relays: st
   const responses = use$(job.responses$) ?? [];
   const pending = relays.filter((url) => !responses.some((r) => r.from === url));
   const accepted = responses.filter((r) => r.ok).length;
+  const done = pending.length === 0;
+
+  // Per-relay verdicts live in the tooltip so the status stays one line
+  const verdicts = [
+    ...responses.map((r) => `${r.from}: ${r.ok ? "accepted" : r.message || String(r.error ?? "rejected")}`),
+    ...pending.map((url) => `${url}: waiting`),
+  ].join("\n");
+
+  const badgeColor = !done ? "" : accepted > 0 ? "badge-success" : "badge-error";
 
   return (
-    <div className="mb-4 space-y-2 border border-base-300 p-3">
-      <div className="flex items-center gap-2">
-        {pending.length > 0 && <span className="loading loading-spinner loading-sm" />}
-        <span className="flex-1 font-semibold">
-          {job.label}: {accepted} of {relays.length} relays accepted
-          {pending.length === 0 && accepted === 0 && <span className="text-error"> (not published)</span>}
-        </span>
-        <button className="btn btn-sm btn-ghost" onClick={onDismiss}>
-          Dismiss
+    <div className="flex items-center gap-2 border-t border-base-300 p-2 text-sm">
+      {!done && <span className="loading loading-spinner loading-sm" />}
+      <span className="min-w-0 flex-1 truncate">{job.label}</span>
+      <span className={`badge badge-outline ${badgeColor}`} title={verdicts}>
+        {accepted}/{relays.length}
+      </span>
+      {done && (
+        <button className="btn btn-sm btn-ghost btn-square" onClick={onDismiss} title="Dismiss">
+          <X className="h-4 w-4" />
         </button>
-      </div>
-      <ul className="text-sm">
-        {responses.map((r) => (
-          <li key={r.from} className={r.ok ? "text-success" : "text-error"}>
-            {r.from}: {r.ok ? "accepted" : r.message || String(r.error ?? "rejected")}
-          </li>
-        ))}
-        {pending.map((url) => (
-          <li key={url} className="opacity-70">
-            {url}: waiting...
-          </li>
-        ))}
-      </ul>
+      )}
     </div>
   );
 }
@@ -436,7 +434,7 @@ function HandlerOverview({
     setError(null);
     try {
       const signed = await DeleteFactory.fromEvents([handler.event]).sign(signer);
-      onPublish(startPublish(signed, relays, "Delete"));
+      onPublish(startPublish(signed, relays, `Delete ${metadata?.name || handler.identifier}`));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -571,7 +569,9 @@ function HandlerEditor({
     setError(null);
     try {
       const signed = await built.factory.sign(signer);
-      onPublish(startPublish(signed, relays, existing ? "Update" : "Publish"));
+      onPublish(
+        startPublish(signed, relays, `${existing ? "Update" : "Publish"} ${form.metadata.name?.trim() || "handler"}`),
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -701,12 +701,11 @@ function HandlerManager({ user }: { user: User }) {
             </button>
           </li>
         </ul>
+        {job && <PublishStatus key={job.event.id} job={job} relays={relays} onDismiss={() => setJob(null)} />}
         <AccountFooter user={user} />
       </nav>
 
       <main className="min-h-0 flex-1 overflow-y-auto p-4">
-        {job && <PublishStatus key={job.event.id} job={job} relays={relays} onDismiss={() => setJob(null)} />}
-
         {current === "new" ? (
           <HandlerEditor user={user} relays={relays} onPublish={published} />
         ) : handler && editing ? (
