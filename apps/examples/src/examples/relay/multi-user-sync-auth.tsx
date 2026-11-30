@@ -116,30 +116,36 @@ export default function MultiUserSyncAuthExample() {
   const operation = use$(() => {
     if (!requested) return of({ events: [] as NostrEvent[], status: "idle", error: "" });
 
-    return pool.sync([url], [], { kinds: [1059], "#p": pubkeys }, SyncDirection.RECEIVE, { waitForAuth: pubkeys }).pipe(
-      filter((message) => message.type === "received"),
-      map((message) => message.event),
-      tap({
-        next: (event) => logAction(`Synced gift wrap ${event.id.slice(0, 8)}`),
-        complete: () => {
-          logAction("Sync complete");
-        },
-      }),
-      mapEventsToTimeline(),
-      materialize(),
-      scan(
-        (state, notification) =>
-          notification.kind === "N"
-            ? { events: notification.value, status: "running", error: "" }
-            : {
-                ...state,
-                status: notification.kind === "E" ? "error" : "complete",
-                error: notification.kind === "E" ? String(notification.error) : "",
-              },
-        { events: [] as NostrEvent[], status: "running", error: "" },
-      ),
-      startWith({ events: [] as NostrEvent[], status: "running", error: "" }),
-    );
+    return pool
+      .sync([url], [], { kinds: [1059], "#p": pubkeys }, SyncDirection.RECEIVE, {
+        waitForAuth: pubkeys,
+        // Keep #p on the downloads too, since relays that protect gift wraps refuse a bare { ids } REQ
+        receiveFilter: true,
+      })
+      .pipe(
+        filter((message) => message.type === "received"),
+        map((message) => message.event),
+        tap({
+          next: (event) => logAction(`Synced gift wrap ${event.id.slice(0, 8)}`),
+          complete: () => {
+            logAction("Sync complete");
+          },
+        }),
+        mapEventsToTimeline(),
+        materialize(),
+        scan(
+          (state, notification) =>
+            notification.kind === "N"
+              ? { events: notification.value, status: "running", error: "" }
+              : {
+                  ...state,
+                  status: notification.kind === "E" ? "error" : "complete",
+                  error: notification.kind === "E" ? String(notification.error) : "",
+                },
+          { events: [] as NostrEvent[], status: "running", error: "" },
+        ),
+        startWith({ events: [] as NostrEvent[], status: "running", error: "" }),
+      );
   }, [url, requested, users]);
 
   const synced = operation?.events ?? [];

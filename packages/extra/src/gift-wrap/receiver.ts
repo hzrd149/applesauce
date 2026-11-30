@@ -1336,7 +1336,8 @@ export class GiftWrapReceiver {
           : this.readRelays$;
       const sync = createSyncLoader({ pool: this.pool, eventStore: this.eventStore });
       const reconciliation$ = withMessageAuth$(this.authOptions, (auth) => {
-        const operation = sync({ filter, relays, ...auth });
+        // Relays that protect gift wraps by #p refuse the sync's bare { ids } downloads, so keep the inbox selectors
+        const operation = sync({ filter, relays, receiveFilter: true, ...auth });
         return merge(operation.events$.pipe(ignoreElements()), operation.status$);
       });
       return concat(this.hydrate$(filter, signal).pipe(ignoreElements()), reconciliation$).pipe(

@@ -181,7 +181,9 @@ export function syncMailboxes$(
     mailboxes.map((mailbox, index) =>
       withMessageAuth$(
         authOptions,
-        (auth) => sync({ filter: filters[index], relays: syncRelays$(mailbox.relays$), ...auth }).status$,
+        // Relays that protect DMs by #p or authors refuse the sync's bare { ids } downloads, so keep the mailbox selectors
+        (auth) =>
+          sync({ filter: filters[index], relays: syncRelays$(mailbox.relays$), receiveFilter: true, ...auth }).status$,
       ),
     ),
   );

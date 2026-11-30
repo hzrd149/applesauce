@@ -230,6 +230,8 @@ function syncMailboxes(user: User, since: number, once = false, protocol?: Mailb
         relays: once ? relays$.pipe(take(1)) : relays$,
         // Reach two days further back because gift wrap timestamps are randomized into the past
         filter: { ...filter, since: Math.max(0, since - TWO_DAYS) },
+        // Keep #p or authors on the sync's downloads, which relays that protect DMs require
+        receiveFilter: true,
         onAuthRequired: requestAuth,
         authTimeout: false,
         // Each mailbox reports progress from the start, so a slow relay in one doesn't hide the others

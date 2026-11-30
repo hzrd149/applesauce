@@ -1511,6 +1511,29 @@ describe("GiftWrapReceiver", () => {
     expect(await firstValueFrom(receiver.lifecycle$)).toBe("idle");
   });
 
+  it("keeps the inbox selectors on negentropy downloads", async () => {
+    const sync = vi.fn(() => EMPTY);
+    const pool = {
+      req: vi.fn(() => of({ type: "EOSE", from: "wss://inbox.test/" })),
+      relay: vi.fn(() => ({
+        getSupported: async () => [77],
+        getLimitations: async () => ({ max_limit: 500 }),
+        request: vi.fn(() => EMPTY),
+        sync,
+      })),
+    };
+    const { receiver } = setup({ pool: pool as unknown as RelayPool, cacheRequest: async () => [] });
+
+    await receiver.loadHistory({ since: 100, until: 200 });
+
+    expect(sync).toHaveBeenCalledWith(
+      expect.anything(),
+      { kinds: [1059], "#p": [pubkey], since: 100, until: 200 },
+      undefined,
+      expect.objectContaining({ receiveFilter: true }),
+    );
+  });
+
   it("retries rumor storage without repeating either signer call", async () => {
     const rumorStore = new RumorStore();
     disposables.push(rumorStore);

@@ -127,6 +127,29 @@ describe("LegacyInboxReceiver", () => {
     await vi.waitFor(() => expect(results).toContainEqual({ status: "success", event: unlocked }));
   });
 
+  it("keeps the mailbox selectors on negentropy downloads", async () => {
+    const sync = vi.fn(() => EMPTY);
+    const { options, pool } = setup();
+    pool.relay.mockReturnValue({
+      getSupported: async () => [77],
+      getLimitations: async () => ({}),
+      request: () => EMPTY,
+      sync,
+    } as never);
+    const receiver = own(new LegacyInboxReceiver(options));
+
+    await receiver.loadHistory({ since: 100 });
+
+    const filters = sync.mock.calls.map((call) => (call as unknown[])[1]);
+    expect(filters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ "#p": [owner] }),
+        expect.objectContaining({ authors: [owner] }),
+      ]),
+    );
+    for (const call of sync.mock.calls) expect((call as unknown[])[3]).toMatchObject({ receiveFilter: true });
+  });
+
   it("watches the owner's inbox and outbox mailboxes and reports their failures", async () => {
     const { options, pool } = setup();
     const receiver = own(new LegacyInboxReceiver(options));
