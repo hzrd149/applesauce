@@ -1,5 +1,17 @@
 # applesauce-wallet-connect
 
+## 7.2.0
+
+### Minor Changes
+
+- b8ce341: Add the NWC-08 `state` parameter to `nostr+walletauth` URIs and echo it in the `WalletService` info event.
+- 65154c4: Add a `verifyEvent` option and static default to `WalletConnect` and `WalletService` for faster signature checks.
+
+### Patch Changes
+
+- b8ce341: Only adopt a wallet service in `waitForService()` from a signed info event that echoes the auth URI `state`.
+- b8ce341: Fix `WalletService` info events missing the `encryption`, `notifications`, and client `p` tags.
+
 ## 7.1.0
 
 ### Patch Changes

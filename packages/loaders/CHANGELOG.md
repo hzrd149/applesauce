@@ -1,5 +1,11 @@
 # applesauce-loaders
 
+## 7.3.1
+
+### Patch Changes
+
+- e12040a: Continue NIP-01 pagination through nonempty short pages so unknown or inaccurate relay limits do not hide older history.
+
 ## 7.3.0
 
 ### Minor Changes

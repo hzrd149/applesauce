@@ -1,5 +1,12 @@
 # applesauce-common
 
+## 7.1.2
+
+### Patch Changes
+
+- c4958c5: Return the signed zap request author from `getZapSender` instead of the unverified `P` tag on the receipt.
+- c4958c5: Reject zap receipts in `isValidZap` when the `P` tag, `p` tag, or invoice amount does not match the signed zap request.
+
 ## 7.1.1
 
 ### Patch Changes

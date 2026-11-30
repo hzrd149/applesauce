@@ -1,5 +1,11 @@
 # applesauce-signer
 
+## 7.3.0
+
+### Minor Changes
+
+- ebdefcf: Add a `verifyEvent` constructor option and static default to `ExtensionSigner`, `AndroidNativeSigner`, `SerialPortSigner`, and `AmberClipboardSigner`.
+
 ## 7.2.0
 
 ### Minor Changes

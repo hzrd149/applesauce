@@ -1,5 +1,19 @@
 # applesauce-extra
 
+## 7.4.0
+
+### Minor Changes
+
+- bf47cc0: Add a `verifyEvent` option to `createCordnCoordinator` for faster transport signature checks.
+- 98cf324: Add a `verifyEvent` option to `createNdrTransport` for faster envelope signature checks.
+
+### Patch Changes
+
+- bf47cc0: Verify each Cordn transport event once instead of again when the event store re-emits it.
+- 53a352a: Check gift-wrap envelope signatures only through the receiver's event store instead of a second hard-coded check.
+- cee796e: Check restored legacy message publications with the event store's verifier instead of a hard-coded check.
+- 98cf324: Verify each NDR transport event once instead of again when it is re-filtered or re-emitted by the event store.
+
 ## 7.3.0
 
 ### Minor Changes
