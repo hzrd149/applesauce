@@ -63,7 +63,7 @@ A `limit` applies to candidate events **before** exact participant matching, so 
 
 ### List conversations
 
-Both clients keep a conversation index with one entry per conversation: its `id`, `lastMessageId`, and `lastActivity`. Messages are recorded as they arrive, from the event store for legacy and the rumor store for wrapped. Page through it newest first by pulling from one `conversations()` iterator as the list scrolls. `conversationInserts$` emits conversations added to the index and `conversationUpdates$` emits conversations whose newest message changed, so a list can move both to the top:
+Both clients keep a conversation index with one entry per conversation: its `id`, `lastMessageId`, and `lastActivity`. Messages are recorded as they arrive, from the event store for legacy and the rumor store for wrapped. Page through it newest first by pulling from one `conversations()` iterator as the list scrolls. `conversationInserts$` emits conversations added to the index and `conversationUpdates$` emits conversations whose newest message changed, so a list can merge both in by `lastActivity`:
 
 ```ts
 const pages = wrapped.conversations();
@@ -74,11 +74,11 @@ for (let count = 0; count < 20; count++) {
   page.push(value); // One conversation summary per iterator step
 }
 
-wrapped.conversationInserts$.subscribe((summary) => moveToTop(summary));
-wrapped.conversationUpdates$.subscribe((summary) => moveToTop(summary));
+wrapped.conversationInserts$.subscribe((summary) => insertByActivity(summary));
+wrapped.conversationUpdates$.subscribe((summary) => insertByActivity(summary));
 ```
 
-The application chooses its page size and retains the iterator for the next page. A conversation moved to the top can still arrive in a later page, so skip ids that are already listed when appending. Unsubscribe from insert/update notifications when the list view closes.
+The application chooses its page size and retains the iterator for the next page. Inserts arrive in sync order, often newest first, so place each by `lastActivity` instead of at the top. A conversation added this way can still arrive in a later page, so keep the newer entry for ids that are already listed. Unsubscribe from insert/update notifications when the list view closes.
 
 Legacy summaries also include the `correspondent`, so a row can open `legacy.conversation(summary.correspondent)`.
 

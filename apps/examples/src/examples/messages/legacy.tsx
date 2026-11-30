@@ -846,12 +846,19 @@ function Conversation({
   );
 }
 
-/** Moves a new or updated conversation to the top of a list, replacing its previous entry */
-function moveToTop(list: LegacyConversationSummary[], summary: LegacyConversationSummary) {
-  return [summary, ...list.filter((conversation) => conversation.id !== summary.id)];
+/** Merges conversations into a list, keeping each conversation's newest entry and sorting newest activity first */
+function mergeConversations(list: LegacyConversationSummary[], summaries: LegacyConversationSummary[]) {
+  const byId = new Map(list.map((conversation) => [conversation.id, conversation]));
+  for (const summary of summaries) {
+    const existing = byId.get(summary.id);
+    if (!existing || summary.lastActivity >= existing.lastActivity) byId.set(summary.id, summary);
+  }
+
+  // Sync and indexing insert conversations newest first, so placing each at the top would reverse the list
+  return [...byId.values()].sort((a, b) => b.lastActivity - a.lastActivity);
 }
 
-/** Pages through the conversation index as the list scrolls, and moves inserted or updated conversations to the top */
+/** Pages through the conversation index as the list scrolls, and merges inserted or updated conversations by activity */
 function useConversations(client: LegacyMessagesClient) {
   // One iterator per client, so each page continues where the last one stopped
   const pages = useMemo(() => client.conversations(), [client]);
@@ -875,11 +882,8 @@ function useConversations(client: LegacyMessagesClient) {
         page.push(next.value);
       }
 
-      // Conversations already moved to the top by an insert or update keep their newer entry
-      setConversations((list) => [
-        ...list,
-        ...page.filter((summary) => !list.some((loaded) => loaded.id === summary.id)),
-      ]);
+      // Conversations already added by an insert or update keep their newer entry
+      setConversations((list) => mergeConversations(list, page));
     } catch (pageError) {
       setError(pageError);
     } finally {
@@ -892,7 +896,8 @@ function useConversations(client: LegacyMessagesClient) {
     (container: HTMLDivElement | null) => {
       if (!container) return;
 
-      const add = (summary: LegacyConversationSummary) => setConversations((list) => moveToTop(list, summary));
+      const add = (summary: LegacyConversationSummary) =>
+        setConversations((list) => mergeConversations(list, [summary]));
       const inserts = client.conversationInserts$.subscribe(add);
       const updates = client.conversationUpdates$.subscribe(add);
 
