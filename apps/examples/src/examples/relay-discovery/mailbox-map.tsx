@@ -121,30 +121,22 @@ function RelayMarker({ relay }: { relay: RelayWithLocation }) {
   // Create custom icon with favicon and border color based on type
   const icon = useMemo(() => {
     const borderColor = relay.type === "inbox" ? "#10b981" : "#3b82f6"; // green for inbox, blue for outbox
+    const fallbackUrl = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='${borderColor.replace("#", "%23")}'/%3E%3Ccircle cx='16' cy='16' r='8' fill='white'/%3E%3C/svg%3E`;
+
+    // Build the marker with DOM APIs so the relay-controlled NIP-11 icon is never parsed as HTML
+    const container = document.createElement("div");
+    container.style.cssText = `width: 40px; height: 40px; border-radius: 50%; border: 3px solid ${borderColor}; overflow: hidden; background: white;`;
+
+    const image = document.createElement("img");
+    image.alt = "Relay favicon";
+    image.style.cssText = "width: 100%; height: 100%; object-fit: cover;";
+    image.src = faviconUrl ?? fallbackUrl;
+    image.addEventListener("error", () => (image.src = fallbackUrl), { once: true });
+    container.appendChild(image);
+
     return L.divIcon({
       className: "relay-marker",
-      html: `
-        <div style="
-          width: 40px;
-          height: 40px;
-          border-radius: 50%;
-          border: 3px solid ${borderColor};
-
-          overflow: hidden;
-          background: white;
-        ">
-          <img
-            src="${faviconUrl}"
-            alt="Relay favicon"
-            style="
-              width: 100%;
-              height: 100%;
-              object-fit: cover;
-            "
-            onerror="this.src='data:image/svg+xml,%3Csvg xmlns=\\'http://www.w3.org/2000/svg\\' viewBox=\\'0 0 32 32\\'%3E%3Ccircle cx=\\'16\\' cy=\\'16\\' r=\\'14\\' fill=\\'${borderColor.replace("#", "%23")}\\'/%3E%3Ccircle cx=\\'16\\' cy=\\'16\\' r=\\'8\\' fill=\\'white\\'/%3E%3C/svg%3E'"
-          />
-        </div>
-      `,
+      html: container,
       iconSize: [40, 40],
       iconAnchor: [20, 20],
       popupAnchor: [0, -20],

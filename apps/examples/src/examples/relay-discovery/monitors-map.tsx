@@ -134,30 +134,23 @@ function AvatarMarker({ event }: { event: MonitorEventWithLocation }) {
 
   // Create custom icon with avatar
   const icon = useMemo(() => {
+    const fallbackUrl = `https://robohash.org/${event.pubkey}.png`;
+
+    // Build the marker with DOM APIs so the untrusted profile picture is never parsed as HTML
+    const container = document.createElement("div");
+    container.style.cssText =
+      "width: 40px; height: 40px; border-radius: 50%; border: 3px solid white; overflow: hidden; background: white;";
+
+    const image = document.createElement("img");
+    image.alt = "Avatar";
+    image.style.cssText = "width: 100%; height: 100%; object-fit: cover;";
+    image.src = avatarUrl ?? fallbackUrl;
+    image.addEventListener("error", () => (image.src = fallbackUrl), { once: true });
+    container.appendChild(image);
+
     return L.divIcon({
       className: "avatar-marker", // Remove default marker styling
-      html: `
-        <div style="
-          width: 40px;
-          height: 40px;
-          border-radius: 50%;
-          border: 3px solid white;
-
-          overflow: hidden;
-          background: white;
-        ">
-          <img
-            src="${avatarUrl}"
-            alt="Avatar"
-            style="
-              width: 100%;
-              height: 100%;
-              object-fit: cover;
-            "
-            onerror="this.src='https://robohash.org/${event.pubkey}.png'"
-          />
-        </div>
-      `,
+      html: container,
       iconSize: [40, 40],
       iconAnchor: [20, 20], // Center the icon on the position
       popupAnchor: [0, -20], // Position popup above the marker
