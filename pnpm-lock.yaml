@@ -335,13 +335,13 @@ importers:
         specifier: ^7.4.0
         version: link:../../packages/extra
       applesauce-loaders:
-        specifier: ^7.3.0
+        specifier: ^7.4.0
         version: link:../../packages/loaders
       applesauce-react:
         specifier: ^7.1.0
         version: link:../../packages/react
       applesauce-relay:
-        specifier: ^7.1.0
+        specifier: ^7.2.0
         version: link:../../packages/relay
       applesauce-signers:
         specifier: ^7.3.0
@@ -766,10 +766,10 @@ importers:
         specifier: ^7.1.0
         version: link:../common
       applesauce-loaders:
-        specifier: ^7.2.0
+        specifier: ^7.4.0
         version: link:../loaders
       applesauce-relay:
-        specifier: ^7.1.0
+        specifier: ^7.2.0
         version: link:../relay
       applesauce-signers:
         specifier: ^7.3.0
@@ -813,7 +813,7 @@ importers:
         version: 0.8.0(vitest@5.1.0)
     optionalDependencies:
       applesauce-relay:
-        specifier: ^7.1.0
+        specifier: ^7.2.0
         version: link:../relay
 
   packages/react:

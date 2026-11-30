@@ -1,5 +1,19 @@
 # applesauce-relay
 
+## 7.2.0
+
+### Minor Changes
+
+- 2ac364d: Add an `AbortSignal` to the `onAuthRequired` context that aborts when the auth phase ends so handlers can cancel `authenticate()` calls
+- 29cd9bd: Reject relay operations with a `RelayConnectionClosedError` carrying the close code, reason, and `wasClean` instead of a raw `CloseEvent` when the socket closes
+- 41979c0: Add a `receiveFilter` sync option that adds the sync filter's selectors, or custom fields, to the REQs that download missing events
+
+### Patch Changes
+
+- 29cd9bd: Keep a pubkey authenticated when a concurrent AUTH attempt for the same key is rejected, times out, or is queued behind an accepted one
+- 29cd9bd: Withhold queued AUTH events whose challenge or connection changed before sending, re-signing them in `authenticate()` and rejecting `auth()` with `RelayAuthChallengeStaleError`
+- b43d8ce: Stop `sync()` from failing when concurrent transfers are refused together by giving each operation its own consecutive `authRetries` and sharing one auth phase across simultaneous refusals
+
 ## 7.1.1
 
 ### Patch Changes

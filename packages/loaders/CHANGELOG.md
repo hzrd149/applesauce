@@ -1,5 +1,16 @@
 # applesauce-loaders
 
+## 7.4.0
+
+### Minor Changes
+
+- 41979c0: Add a `receiveFilter` sync loader option that is passed to negentropy syncs for relays that protect events by `authors` or `#p`
+- 2ac364d: Add an `AbortSignal` to the `onAuthRequired` context that aborts when the auth phase ends so handlers can cancel `authenticate()` calls
+
+### Patch Changes
+
+- 29cd9bd: Withhold queued AUTH events whose challenge or connection changed before sending, re-signing them in `authenticate()` and rejecting `auth()` with `RelayAuthChallengeStaleError`
+
 ## 7.3.1
 
 ### Patch Changes

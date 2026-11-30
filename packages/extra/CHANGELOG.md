@@ -1,5 +1,11 @@
 # applesauce-extra
 
+## 7.4.1
+
+### Patch Changes
+
+- 9ec5465: Keep the inbox `#p` and mailbox `authors` selectors on gift wrap and legacy message history downloads so relays that protect direct messages serve them
+
 ## 7.4.0
 
 ### Minor Changes
