@@ -13,7 +13,6 @@ import {
   saveEncryptedContent,
   unlockEncryptedContent,
   unixNow,
-  verifyEvent,
   type Filter,
   type NostrEvent,
   type Rumor,
@@ -525,11 +524,11 @@ export class GiftWrapReceiver {
     return candidates;
   }
 
+  // Signatures are checked by the event store when envelopes are added, so only the addressing is checked here
   private validate(event: NostrEvent) {
     const recipients = event.tags.filter((tag) => tag[0] === "p");
     if (event.kind !== kinds.GiftWrap || recipients.length !== 1 || recipients[0][1] !== this.pubkey)
       throw new Error("Gift wrap is not addressed to this account");
-    if (!verifyEvent(event)) throw new Error("Invalid gift wrap signature");
   }
 
   /**
@@ -1123,15 +1122,16 @@ export class GiftWrapReceiver {
     await this.ready();
     signal.throwIfAborted();
     if (event) {
+      let stored: NostrEvent;
       try {
-        this.validate(event);
+        // The event store rejects envelopes with invalid signatures
+        stored = await this.ingest(event);
       } catch (cause) {
         this.attempts.set(event.id, (this.attempts.get(event.id) ?? 0) + 1);
         await this.recordFailure(event, "envelope", "invalid-envelope", cause);
         this.changed();
         throw cause;
       }
-      const stored = await this.ingest(event);
       // Cache-only processing may already own this envelope; follow it with an explicit unlock.
       const rumor = await this.read(stored, true, signal);
       if (rumor) return rumor;

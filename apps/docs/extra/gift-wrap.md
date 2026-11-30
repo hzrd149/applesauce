@@ -121,6 +121,8 @@ await receiver.authenticateAll();
 
 The receiver uses your shared pool and event store but never disposes them. Encrypted envelopes go into the event store, and decrypted rumors go into a separate rumor store:
 
+- The event store checks envelope signatures with its own `verifyEvent`, so a faster verifier set on the store also applies to the inbox.
+
 - By default, rumors are kept in memory and dropped when the receiver is disposed.
 - Pass a `rumorStore` (or a database-backed one) to keep plaintext between sessions.
 - Pass `cacheRequest` to load envelopes from a local cache, and `decryptionCache` to restore plaintext without asking the signer again. These work with the [encrypted content caching helpers](../apps/encryption/caching.md).

@@ -17,7 +17,12 @@ import type { SyncAuthHandler } from "applesauce-loaders/loaders";
 import type { ISigner } from "applesauce-signers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GiftWrapReceiver } from "../receiver.js";
-import type { GiftWrapProcessingRecord, GiftWrapProcessingStore, GiftWrapReceiverOptions } from "../types.js";
+import type {
+  GiftWrapProcessingRecord,
+  GiftWrapProcessingStore,
+  GiftWrapReceiverError,
+  GiftWrapReceiverOptions,
+} from "../types.js";
 
 const sender = new PrivateKeySigner(new Uint8Array(32).fill(21));
 const recipient = new PrivateKeySigner(new Uint8Array(32).fill(22));
@@ -1192,9 +1197,36 @@ describe("GiftWrapReceiver", () => {
     const { receiver } = setup();
     const decrypt = vi.spyOn(recipient.nip44, "decrypt");
     const { event } = await envelope();
-    await expect(receiver.unlock({ ...event, sig: "0".repeat(128) })).rejects.toThrow("signature");
+    await expect(receiver.unlock({ ...event, sig: "0".repeat(128) })).rejects.toThrow("event store");
     await expect(receiver.unlock({ ...event, tags: [["p", "a".repeat(64)]] })).rejects.toThrow("account");
     expect(decrypt).not.toHaveBeenCalled();
+  });
+
+  it("defers envelope signature checks to the event store's verifier", async () => {
+    const { event, rumor } = await envelope();
+    const verifyEvent = vi.fn(() => true);
+    const eventStore = new EventStore({ verifyEvent });
+    disposables.push(eventStore);
+    const { receiver } = setup({ eventStore });
+
+    await expect(receiver.unlock(event)).resolves.toEqual(rumor);
+    expect(verifyEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it("records envelopes the event store rejects as failures", async () => {
+    const { event } = await envelope();
+    const eventStore = new EventStore({ verifyEvent: () => false });
+    disposables.push(eventStore);
+    const { receiver } = setup({ eventStore });
+
+    const errors: GiftWrapReceiverError[] = [];
+    const subscription = receiver.errors$.subscribe((error) => errors.push(error));
+
+    await expect(receiver.unlock(event)).rejects.toThrow("event store");
+    expect(errors).toContainEqual(
+      expect.objectContaining({ failure: expect.objectContaining({ eventId: event.id, stage: "envelope" }) }),
+    );
+    subscription.unsubscribe();
   });
 
   it.each(["seal-json", "seal-kind", "seal-signature", "seal-ciphertext", "rumor-json", "rumor-id", "rumor-author"])(
