@@ -1,487 +1,404 @@
 /**
- * Display a feed of comments with threading and reply functionality
- * @tags nip-10, nip-22, comment, feed, replies
- * @related content/articles, casting/thread
+ * Watch a live feed of NIP-22 comments and the notes, videos and links people are commenting on
+ * @tags nip-22, comment, feed, replies, cast, live
+ * @related threading/thread-loading, feed/relay-timeline
  */
-import { relayTimeline } from "../../extra/relay-timeline";
-import { CreateComment } from "applesauce-actions/actions";
-import { ActionRunner } from "applesauce-actions";
-import NoteContent from "../../components/note-content";
-
-import { Comment, castUser } from "applesauce-common/casts";
-import { COMMENT_KIND, CommentPointer } from "applesauce-common/helpers";
-import { CommentsModel } from "applesauce-common/models";
+import { Comment } from "applesauce-common/casts";
+import { COMMENT_KIND, CommentPointer, getMediaAttachments } from "applesauce-common/helpers";
 import { castTimelineStream } from "applesauce-common/observable";
-
-import { EventStore, mapEventsToStore } from "applesauce-core";
-import { Filter, NostrEvent, persistEventsToCache, relaySet } from "applesauce-core/helpers";
+import { castEvent, castUser, EventStore, User } from "applesauce-core";
+import {
+  getDisplayName,
+  getProfilePicture,
+  getPubkeyFromDecodeResult,
+  getTagValue,
+  isImageURL,
+  kinds,
+  NostrEvent,
+} from "applesauce-core/helpers";
 import { createEventLoaderForStore } from "applesauce-loaders/loaders";
-import { use$ } from "applesauce-react/hooks";
+import { type ComponentMap, use$, useRenderedContent } from "applesauce-react/hooks";
 import { RelayPool } from "applesauce-relay";
-import { ExtensionSigner } from "applesauce-signers";
-import { addEvents, getEventsForFilters, openDB } from "nostr-idb";
-import { useState } from "react";
-import { BehaviorSubject, EMPTY, map, switchMap, of } from "rxjs";
+import { ExternalLink, MessageCircle } from "lucide-react";
+import { useMemo, useState } from "react";
+import { map, of, switchMap } from "rxjs";
+
 import RelayPicker from "../../components/relay-picker";
-import { lookupRelays$ } from "../../settings";
+import { relayTimeline } from "../../extra/relay-timeline";
 import { verifyEvent } from "../../extra/verifier";
+import { lookupRelays$ } from "../../settings";
 
-// Setup event store
+const DEFAULT_RELAY = "wss://relay.ditto.pub/";
+const FALLBACK_RELAYS = ["wss://relay.ditto.pub/", "wss://relay.primal.net/", "wss://relay.damus.io/"];
+
+/** Friendly names for the kinds people usually comment on */
+const KIND_LABELS: Record<number, string> = {
+  [kinds.Metadata]: "Profile",
+  [kinds.ShortTextNote]: "Note",
+  [kinds.LongFormArticle]: "Article",
+  [COMMENT_KIND]: "Comment",
+  20: "Picture",
+  21: "Video",
+  22: "Short video",
+  34235: "Video",
+  34236: "Short video",
+};
+
 const eventStore = new EventStore({ verifyEvent });
-
-// Create a relay pool for connections
 const pool = new RelayPool();
 
-// Setup a local event cache
-const cache = await openDB();
-function cacheRequest(filters: Filter[]) {
-  return getEventsForFilters<NostrEvent>(cache, filters).then((events) => {
-    console.log("loaded events from cache", events.length);
-    return events;
-  });
+// Loads the profiles, roots and parent comments that the casts ask for
+createEventLoaderForStore(eventStore, pool, { lookupRelays: lookupRelays$, extraRelays: FALLBACK_RELAYS });
+
+/** Streams the comments from a relay, cast to Comment, along with the relay's status */
+function comments$(relay: string) {
+  return relayTimeline(eventStore, pool, [relay], { kinds: [COMMENT_KIND], limit: 200 }).pipe(
+    switchMap(({ events, status, errors }) =>
+      of(events).pipe(
+        castTimelineStream(Comment, eventStore),
+        map((comments) => ({ comments, status, errors })),
+      ),
+    ),
+  );
 }
 
-// Save all new events to the cache
-persistEventsToCache(eventStore, (events) => addEvents(cache, events));
+/** Returns a stable key for the thing a comment thread is attached to */
+function getRootKey(pointer: CommentPointer) {
+  if (pointer.type === "event") return pointer.id;
+  if (pointer.type === "address") return `${pointer.kind}:${pointer.pubkey}:${pointer.identifier}`;
+  return pointer.identifier;
+}
 
-// Create unified event loader for the store
-createEventLoaderForStore(eventStore, pool, {
-  cacheRequest,
-  lookupRelays: lookupRelays$,
-});
+const relativeTime = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+const TIME_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
+  ["day", 86400],
+  ["hour", 3600],
+  ["minute", 60],
+];
 
-const appRelays = new BehaviorSubject<string[]>(["wss://relay.damus.io/", "wss://nos.lol/", "wss://relay.primal.net/"]);
+function timeAgo(date: Date) {
+  const seconds = (date.getTime() - Date.now()) / 1000;
 
-// BehaviorSubject to store the selected thread root pointer
-const selectedThread$ = new BehaviorSubject<CommentPointer | null>(null);
+  for (const [unit, size] of TIME_UNITS) {
+    if (Math.abs(seconds) >= size) return relativeTime.format(Math.round(seconds / size), unit);
+  }
 
-const signer = new ExtensionSigner();
-const actions = new ActionRunner(eventStore, signer, async (event, relays) => {
-  const responses = await pool.publish(relays?.length ? relays : appRelays.value, event);
-  if (!responses.some((r) => r.ok)) throw new Error("No relay accepted the event");
-});
+  return "just now";
+}
 
-/** Component to render a single comment in the feed */
-function CommentItem({ comment }: { comment: Comment }) {
-  const profile = use$(comment.author.profile$);
-  const rootEvent = use$(comment.root$);
-  const parentEvent = use$(comment.parent$);
-  const rootPointer = comment.rootPointer;
-  const replyPointer = comment.replyPointer;
+function Avatar({ user, size = "size-10" }: { user: User; size?: string }) {
+  const profile = use$(user.profile$);
+  const picture = getProfilePicture(profile, `https://robohash.org/${user.pubkey}.png`);
 
-  const displayName = profile?.displayName || comment.author.npub;
-  const picture = profile?.picture || `https://robohash.org/${comment.author.pubkey}.png`;
+  return <img src={picture} alt="" className={`${size} shrink-0 rounded-full bg-base-300 object-cover`} />;
+}
 
-  // Get parent comment author profile if parent is a comment
-  const parentProfile = use$(() => {
-    if (!parentEvent || parentEvent.kind !== COMMENT_KIND) return undefined;
-    return castUser(parentEvent, eventStore).profile$;
-  }, [parentEvent?.pubkey, parentEvent?.kind]);
+function Name({ user, className = "font-semibold" }: { user: User; className?: string }) {
+  const profile = use$(user.profile$);
+  return <span className={`truncate ${className}`}>{getDisplayName(profile, user.npub.slice(0, 12))}</span>;
+}
 
-  // Format pointer info for display
-  const formatPointer = (pointer: typeof rootPointer) => {
-    if (!pointer) return "Unknown";
-    if (pointer.type === "event") {
-      return `Event ${pointer.id.slice(0, 8)}... (kind ${pointer.kind})`;
-    } else if (pointer.type === "address") {
-      return `Address ${pointer.identifier} (kind ${pointer.kind})`;
-    } else if (pointer.type === "external") {
-      return `External ${pointer.identifier}`;
-    }
-    return "Unknown";
-  };
-
-  // Format content summary (first 50 chars)
-  const formatContentSummary = (content: string) => {
-    if (!content) return "";
-    const summary = content.trim().slice(0, 50);
-    return summary.length < content.trim().length ? `${summary}...` : summary;
-  };
+/** Renders a nostr: mention as the user's name instead of a long nprofile */
+function Mention({ encoded, pubkey }: { encoded: string; pubkey?: string }) {
+  if (!pubkey) return <span className="text-primary">{encoded.slice(0, 16)}…</span>;
 
   return (
-    <div
-      className="border-b border-base-300 pb-4 mb-4 cursor-pointer hover:opacity-80 transition-opacity"
-      onClick={() => selectedThread$.next(comment.rootPointer)}
+    <span className="text-primary">
+      @<Name user={castUser(pubkey, eventStore)} className="" />
+    </span>
+  );
+}
+
+const contentCache = Symbol("comment-feed-content");
+
+// Previews render inside buttons, so they avoid links and full size images
+const previewComponents: ComponentMap = {
+  text: ({ node }) => <span>{node.value}</span>,
+  link: ({ node }) => <span className="text-primary break-all">{node.value}</span>,
+  mention: ({ node }) => <Mention encoded={node.encoded} pubkey={getPubkeyFromDecodeResult(node.decoded)} />,
+  hashtag: ({ node }) => <span className="text-primary">#{node.name}</span>,
+  emoji: ({ node }) => <img src={node.url} alt={node.raw} className="inline-block size-5" />,
+  gallery: ({ node }) => <span className="text-primary">[{node.links.length} media]</span>,
+};
+
+function InlineImage({ url }: { url: string }) {
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="inline-block">
+      <img src={url} alt="" className="max-h-72 rounded-box border border-base-300 object-cover" />
+    </a>
+  );
+}
+
+const components: ComponentMap = {
+  ...previewComponents,
+  link: ({ node }) =>
+    isImageURL(node.href) ? (
+      <InlineImage url={node.href} />
+    ) : (
+      <a className="link link-primary break-all" href={node.href} target="_blank" rel="noreferrer">
+        {node.value}
+      </a>
+    ),
+  gallery: ({ node }) => (
+    <span className="my-2 flex flex-wrap gap-2">
+      {node.links.map((url) => (
+        <InlineImage key={url} url={url} />
+      ))}
+    </span>
+  ),
+};
+
+function Content({ event, className = "" }: { event: NostrEvent; className?: string }) {
+  const content = useRenderedContent(event, components, { cacheKey: contentCache });
+  return <div className={`whitespace-pre-wrap break-words ${className}`}>{content}</div>;
+}
+
+function Preview({ event, maxLength, className = "" }: { event: NostrEvent; maxLength: number; className?: string }) {
+  const content = useRenderedContent(event, previewComponents, { cacheKey: contentCache, maxLength });
+  return <div className={`whitespace-pre-wrap break-words text-base-content/70 ${className}`}>{content}</div>;
+}
+
+/** Shows a note, video or article that is the root of a comment thread */
+function RootEventPreview({ root, compact }: { root: NostrEvent; compact?: boolean }) {
+  const author = castUser(root, eventStore);
+  const media = getMediaAttachments(root)[0];
+  const thumbnail = media?.image ?? media?.thumbnail ?? (media?.type?.startsWith("image/") ? media.url : undefined);
+  const title = getTagValue(root, "title");
+
+  return (
+    <div className="flex min-w-0 gap-3">
+      {thumbnail && (
+        <img src={thumbnail} alt="" className={`${compact ? "size-12" : "size-20"} shrink-0 rounded object-cover`} />
+      )}
+
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2 text-sm">
+          <Avatar user={author} size="size-5" />
+          <Name user={author} className="font-medium" />
+          <span className="badge badge-ghost shrink-0">{KIND_LABELS[root.kind] ?? `Kind ${root.kind}`}</span>
+        </div>
+
+        {title && <div className="mt-1 truncate font-semibold">{title}</div>}
+        {!title && root.kind !== kinds.Metadata && (
+          <Preview
+            event={root}
+            maxLength={compact ? 120 : 280}
+            className={`mt-1 text-sm ${compact ? "line-clamp-2" : "line-clamp-3"}`}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Shows what a comment thread is attached to: a Nostr event or something external like a URL */
+function RootPreview({ comment, compact }: { comment: Comment; compact?: boolean }) {
+  const root = use$(comment.root$);
+  const pointer = comment.rootPointer;
+
+  if (pointer.type === "external") {
+    return (
+      <div className="flex min-w-0 items-center gap-2 text-sm">
+        <ExternalLink className="size-4 shrink-0" />
+        <span className="truncate">{pointer.identifier}</span>
+      </div>
+    );
+  }
+
+  if (!root) {
+    return (
+      <div className="flex flex-col gap-2">
+        <div className="skeleton h-4 w-32" />
+        <div className="skeleton h-4 w-full" />
+      </div>
+    );
+  }
+
+  return <RootEventPreview root={root} compact={compact} />;
+}
+
+/** Describes what a comment is responding to, like "replied to a comment" or "commented on a note" */
+function getActionLabel(comment: Comment) {
+  if (comment.replyPointer?.kind === COMMENT_KIND) return "replied to a comment";
+
+  const pointer = comment.rootPointer;
+  if (pointer.type === "external") {
+    return pointer.identifier.startsWith("http") ? "commented on a website" : "commented on an external item";
+  }
+
+  const label = (KIND_LABELS[pointer.kind] ?? "post").toLowerCase();
+  return `commented on ${/^[aeiou]/.test(label) ? "an" : "a"} ${label}`;
+}
+
+/** Shows the comment that a reply is answering */
+function ParentQuote({ comment }: { comment: Comment }) {
+  const parent = use$(comment.parent$);
+  if (!parent || parent.kind !== COMMENT_KIND) return null;
+
+  const parentComment = castEvent(parent, Comment, eventStore);
+
+  return (
+    <div className="flex gap-3">
+      <Avatar user={parentComment.author} size="size-8" />
+      <div className="min-w-0">
+        <Name user={parentComment.author} className="font-medium" />
+        <Preview event={parent} maxLength={160} className="line-clamp-2" />
+      </div>
+    </div>
+  );
+}
+
+/** Reads top to bottom: the post being discussed, the comment being answered, then the new comment */
+function CommentRow({ comment, onSelectRoot }: { comment: Comment; onSelectRoot?: (key: string) => void }) {
+  const isReplyToComment = comment.replyPointer?.kind === COMMENT_KIND;
+
+  return (
+    <article className="flex flex-col gap-3 border-b border-base-300 px-6 py-5">
+      {onSelectRoot && (
+        <button
+          className="rounded-box border border-base-300 bg-base-200 p-3 text-left hover:border-primary"
+          onClick={() => onSelectRoot(getRootKey(comment.rootPointer))}
+          title="Show every comment on this"
+        >
+          <RootPreview comment={comment} />
+        </button>
+      )}
+
+      <div className="ms-4 flex flex-col gap-3 border-s-2 border-base-300 ps-4">
+        {isReplyToComment && <ParentQuote comment={comment} />}
+
+        <div className="flex gap-3">
+          <Avatar user={comment.author} />
+
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <header className="flex flex-wrap items-baseline gap-x-2">
+              <Name user={comment.author} />
+              <span className="text-base-content/60">{getActionLabel(comment)}</span>
+              <span className="text-sm text-base-content/60">{timeAgo(comment.createdAt)}</span>
+            </header>
+
+            <Content event={comment.event} className="text-lg" />
+          </div>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+/** A thread root in the sidebar with the people commenting on it */
+function HotThread({ comments, selected, onSelect }: { comments: Comment[]; selected: boolean; onSelect: () => void }) {
+  const commenters = [...new Map(comments.map((comment) => [comment.author.pubkey, comment.author])).values()];
+
+  return (
+    <button
+      className={`flex w-full flex-col gap-2 border-b border-base-300 p-4 text-left hover:bg-base-200 ${selected ? "bg-base-200" : ""}`}
+      onClick={onSelect}
     >
-      {/* Replying to line at the top */}
-      {replyPointer && parentEvent && (
-        <div className="mb-2 text-sm text-base-content/60 border-b border-base-300 pb-2">
-          {parentEvent.kind === COMMENT_KIND ? (
-            <>
-              <span className="font-medium">{parentProfile?.displayName || parentEvent.pubkey.slice(0, 8)}...</span>
-              {": "}
-              <span>{formatContentSummary(parentEvent.content || "")}</span>
-              {" - "}
-              <time>{new Date(parentEvent.created_at * 1000).toLocaleDateString()}</time>
-            </>
-          ) : (
-            <span>Replying to: {formatPointer(replyPointer)}</span>
-          )}
-        </div>
-      )}
+      <RootPreview comment={comments[0]} compact />
 
-      <div className="flex items-center gap-3 mb-2">
-        <div className="avatar">
-          <div className="w-10 rounded-full">
-            <img src={picture} alt={displayName} />
-          </div>
-        </div>
-        <div className="flex-1">
-          <h3 className="font-semibold">{displayName}</h3>
-          <p className="text-sm text-base-content/60">{comment.author.npub}</p>
-        </div>
-        <time className="text-sm text-base-content/60">{comment.createdAt.toLocaleString()}</time>
-      </div>
-
-      {/* Comment Content */}
-      <div className="mb-3">
-        <NoteContent event={comment.event} />
-      </div>
-
-      {/* Root Event Info - What they're commenting on */}
-      <div className="mb-2 p-2 bg-base-200 rounded text-sm">
-        <div className="font-medium text-base-content/80 mb-1">Commenting on:</div>
-        <div className="text-base-content/60">
-          {rootEvent ? (
-            <div>
-              <span>
-                Kind {rootEvent.kind} event by {rootEvent.pubkey.slice(0, 8)}...
-              </span>
-              {rootEvent.content && <div className="mt-1 text-sm truncate">{rootEvent.content.slice(0, 100)}...</div>}
-            </div>
-          ) : (
-            <span>{formatPointer(rootPointer)}</span>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Simple reply form component */
-function ReplyForm({
-  parentEvent,
-  onSuccess,
-  onCancel,
-}: {
-  parentEvent: NostrEvent;
-  onSuccess?: () => void;
-  onCancel?: () => void;
-}) {
-  const [content, setContent] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!content.trim()) return;
-
-    try {
-      setIsSubmitting(true);
-      setError(null);
-
-      // Check for signer
-      if (typeof window === "undefined" || !(window as any).nostr) {
-        setError("No Nostr extension found. Please install a Nostr browser extension like Alby or nos2x.");
-        return;
-      }
-
-      await actions.run(CreateComment, parentEvent, content.trim());
-
-      // Clear form and notify success
-      setContent("");
-      if (onSuccess) onSuccess();
-    } catch (err) {
-      console.error("Failed to create comment:", err);
-      setError(err instanceof Error ? err.message : "Failed to create comment");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  return (
-    <form onSubmit={handleSubmit} className="mt-4 w-full">
-      <div className="flex flex-col gap-2 w-full">
-        <textarea
-          className="textarea textarea-bordered w-full"
-          placeholder="Write a reply..."
-          value={content}
-          onChange={(e) => setContent(e.target.value)}
-          rows={3}
-          disabled={isSubmitting}
-        />
-      </div>
-      {error && (
-        <div className="alert alert-error mt-2 w-full">
-          <span>{error}</span>
-        </div>
-      )}
-      <div className="flex justify-end mt-2 w-full">
-        <button type="button" className="btn" onClick={onCancel}>
-          Cancel
-        </button>
-        <button type="submit" className="btn btn-primary" disabled={isSubmitting || !content.trim()}>
-          {isSubmitting ? (
-            <>
-              <span className="loading loading-spinner loading-xs"></span>
-              Posting...
-            </>
-          ) : (
-            "Reply"
-          )}
-        </button>
-      </div>
-    </form>
-  );
-}
-
-/** Component to render a comment in the thread view (recursive) */
-function ThreadComment({ comment, depth = 0 }: { comment: Comment; depth?: number }) {
-  const profile = use$(comment.author.profile$);
-  const replies = use$(comment.replies$);
-  const [showReplyForm, setShowReplyForm] = useState(false);
-
-  const displayName = profile?.displayName || comment.author.npub;
-  const picture = profile?.picture || `https://robohash.org/${comment.author.pubkey}.png`;
-
-  return (
-    <>
-      <div className={`${depth > 0 ? "ml-6 mt-4 border-l-2 border-base-300 pl-4" : ""}`}>
-        <div className="border-b border-base-300 pb-3 mb-3">
-          <div className="flex items-center gap-3 mb-2">
-            <div className="avatar">
-              <div className="w-8 rounded-full">
-                <img src={picture} alt={displayName} />
-              </div>
-            </div>
-            <div className="flex-1">
-              <h4 className="font-semibold text-sm">{displayName}</h4>
-              <p className="text-sm text-base-content/60">{comment.author.npub}</p>
-            </div>
-            <time className="text-sm text-base-content/60">{comment.createdAt.toLocaleString()}</time>
-          </div>
-
-          <div className="mb-2">
-            <NoteContent event={comment.event} />
-            {!showReplyForm && (
-              <button
-                className="btn btn-link btn-primary p-2 float-right"
-                onClick={() => setShowReplyForm(!showReplyForm)}
-              >
-                Reply
-              </button>
-            )}
-          </div>
-
-          {showReplyForm && (
-            <ReplyForm
-              parentEvent={comment.event}
-              onCancel={() => setShowReplyForm(false)}
-              onSuccess={() => {
-                setShowReplyForm(false);
-              }}
-            />
-          )}
-        </div>
-      </div>
-
-      {/* Recursively render replies */}
-      {replies && replies.length > 0 && (
-        <>
-          {replies.map((reply) => (
-            <ThreadComment key={reply.id} comment={reply} depth={depth + 1} />
+      <div className="flex items-center gap-2">
+        <div className="flex -space-x-2">
+          {commenters.slice(0, 5).map((user) => (
+            <Avatar key={user.pubkey} user={user} size="size-6 ring-2 ring-base-100" />
           ))}
-        </>
-      )}
-    </>
-  );
-}
-
-/** Component for the thread view */
-function ThreadView({ rootPointer, onBack }: { rootPointer: CommentPointer; onBack: () => void }) {
-  // Create a unique key for the pointer for dependency tracking
-  const pointerKey = JSON.stringify(rootPointer);
-
-  // Load the root event from the pointer
-  const rootEvent = use$(() => {
-    if (rootPointer.type === "event" || rootPointer.type === "address") {
-      return eventStore.event(rootPointer);
-    }
-    return undefined;
-  }, [pointerKey]);
-
-  // Load all comments in the thread by subscribing to comments that reference the root
-  // Models query the store; explicit collection subscriptions fetch network comments.
-  use$(() => {
-    if (rootPointer.type !== "event" && rootPointer.type !== "address") return EMPTY;
-
-    return pool
-      .subscription(appRelays, {
-        kinds: [COMMENT_KIND],
-        ...(rootPointer.type === "event"
-          ? // Root is a normal event
-            { "#E": [rootPointer.id] }
-          : // Root is a replaceable event
-            { "#A": [`${rootPointer.kind}:${rootPointer.pubkey}:${rootPointer.identifier}`] }),
-        limit: 500,
-      })
-      .pipe(mapEventsToStore(eventStore));
-  }, [pointerKey]);
-
-  // Get all top-level comments (comments that reply directly to the root event)
-  const topLevelComments = use$(
-    () => eventStore.model(CommentsModel, rootPointer).pipe(castTimelineStream(Comment, eventStore)),
-    [rootPointer],
-  );
-
-  return (
-    <div className="container mx-auto my-8 max-w-6xl px-4 w-full">
-      <div className="py-4">
-        <button className="btn btn-ghost gap-2 mb-4" onClick={onBack}>
-          ← Back to Feed
-        </button>
-
-        <div>
-          <h1 className="text-3xl font-bold mb-6">Comment Thread</h1>
-
-          {/* Root Event Display */}
-          <div className="mb-6">
-            <h2 className="text-xl font-semibold mb-3">Root Event</h2>
-            {rootEvent ? (
-              <div className="bg-base-200 rounded-lg p-4 overflow-auto max-h-96">
-                <pre className="text-sm">
-                  <code>{JSON.stringify(rootEvent, null, 2)}</code>
-                </pre>
-              </div>
-            ) : (
-              <div>
-                <div>
-                  Loading root event... ({rootPointer.type === "event" ? rootPointer.id.slice(0, 16) : "address"})
-                </div>
-                <code>
-                  <pre>{JSON.stringify(rootPointer, null, 2)}</pre>
-                </code>
-              </div>
-            )}
-          </div>
-
-          {/* Reply to Root Event */}
-          {rootEvent && (
-            <div className="mt-6 mb-6">
-              <h2 className="text-xl font-semibold mb-4">Reply to Root Event</h2>
-              <ReplyForm parentEvent={rootEvent} />
-            </div>
-          )}
-
-          {/* Thread of Comments */}
-          <div className="mt-6">
-            <h2 className="text-xl font-semibold mb-4">Comments</h2>
-            {topLevelComments === undefined ? (
-              <div className="flex justify-center my-8">
-                <span className="loading loading-spinner loading-lg"></span>
-              </div>
-            ) : topLevelComments.length === 0 ? (
-              <div className="text-center py-8 text-base-content/60">
-                <p>No comments yet.</p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {topLevelComments.map((comment) => (
-                  <ThreadComment key={comment.id} comment={comment} depth={0} />
-                ))}
-              </div>
-            )}
-          </div>
         </div>
+        <span className="badge badge-primary ms-auto gap-1">
+          <MessageCircle className="size-4" />
+          {comments.length}
+        </span>
       </div>
-    </div>
+    </button>
   );
 }
 
 export default function CommentFeed() {
-  const relays = use$(appRelays);
-  const selectedThread = use$(selectedThread$);
-  const [requestedRelay, setRequestedRelay] = useState(relays[0] || "");
-  const selectedRelay = relays.includes(requestedRelay) ? requestedRelay : (relays[0] ?? "");
+  const [relay, setRelay] = useState(DEFAULT_RELAY);
+  const [selectedRoot, setSelectedRoot] = useState<string | null>(null);
 
-  const handleRelayChange = (relay: string) => {
-    setRequestedRelay(relay);
-    if (relay && !relays.includes(relay)) {
-      appRelays.next(relaySet(relays, relay));
-    }
-  };
-
-  const handleRemoveRelay = (relayToRemove: string) => {
-    const newRelays = relays.filter((r) => r !== relayToRemove);
-    appRelays.next(newRelays);
-    // Update selected relay if the removed one was selected
-    if (selectedRelay === relayToRemove && newRelays.length > 0) {
-      setRequestedRelay(newRelays[0]);
-    } else if (newRelays.length === 0) {
-      setRequestedRelay("");
-    }
-  };
-
-  const feed = use$(
-    () =>
-      relayTimeline(eventStore, pool, relays, { kinds: [COMMENT_KIND], limit: 200 }).pipe(
-        switchMap((result) =>
-          of(result.events).pipe(
-            castTimelineStream(Comment, eventStore),
-            map((comments) => ({ ...result, comments })),
-          ),
-        ),
-      ),
-    [relays],
-  );
+  const feed = use$(() => comments$(relay), [relay]);
   const comments = feed?.comments ?? [];
 
-  if (selectedThread) return <ThreadView rootPointer={selectedThread} onBack={() => selectedThread$.next(null)} />;
+  // Group comments by the thing they are attached to, busiest first
+  const threads = useMemo(() => {
+    const byRoot = new Map<string, Comment[]>();
+    for (const comment of comments) {
+      const key = getRootKey(comment.rootPointer);
+      byRoot.set(key, [...(byRoot.get(key) ?? []), comment]);
+    }
+
+    return [...byRoot.entries()].sort((a, b) => b[1].length - a[1].length);
+  }, [comments]);
+
+  const thread = selectedRoot ? threads.find(([key]) => key === selectedRoot)?.[1] : undefined;
+  const visible = thread ?? comments;
+
+  const changeRelay = (url: string) => {
+    setRelay(url);
+    setSelectedRoot(null);
+  };
 
   return (
-    <div className="max-w-6xl w-full mx-auto my-8 px-4">
-      <div className="mb-6">
-        <h1 className="text-3xl font-bold mb-4">Comment Feed</h1>
-        <p className="text-base-content/60 mb-4">
-          A feed of NIP-22 kind 1111 comments. Click on any comment to view the full thread.
-        </p>
-        <div className="space-y-2">
-          <RelayPicker value={selectedRelay} onChange={handleRelayChange} />
-          <div className="flex flex-wrap gap-2">
-            {relays.map((relay) => (
-              <div key={relay} className="badge badge-lg badge-primary gap-2">
-                <span>{relay}</span>
-                <button
-                  className="btn btn-ghost btn-circle"
-                  onClick={() => handleRemoveRelay(relay)}
-                  aria-label={`Remove ${relay}`}
-                >
-                  ×
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
+    <div className="flex min-h-0 grow">
+      <aside className="flex w-72 shrink-0 flex-col border-e border-base-300">
+        <div className="flex flex-col gap-3 border-b border-base-300 p-4">
+          <RelayPicker value={relay} onChange={changeRelay} />
 
-      <div className="flex flex-col gap-4">
-        {feed?.errors.map((error) => (
-          <p role="alert" className="text-error" key={error}>
-            {error}
-          </p>
-        ))}
-        {feed?.status === "loading" ? (
-          <div className="flex justify-center my-8">
-            <span className="loading loading-spinner loading-lg"></span>
+          <div className="flex flex-wrap items-center gap-2">
+            {feed?.status === "live" && (
+              <span className="badge badge-success gap-2">
+                <span className="status status-success animate-pulse" /> Live
+              </span>
+            )}
+            {feed?.status === "loading" && <span className="loading loading-dots" />}
+            <span className="badge badge-ghost">{comments.length} comments</span>
+            <span className="badge badge-ghost">{threads.length} threads</span>
           </div>
-        ) : comments.length === 0 ? (
-          <div className="text-center py-12">
-            <p className="text-base-content/60">No comments found. Try a different relay.</p>
+
+          {feed?.errors.map((error) => (
+            <p key={error} role="alert" className="text-sm text-error">
+              {error}
+            </p>
+          ))}
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {threads.slice(0, 50).map(([key, threadComments]) => (
+            <HotThread
+              key={key}
+              comments={threadComments}
+              selected={key === selectedRoot}
+              onSelect={() => setSelectedRoot(key === selectedRoot ? null : key)}
+            />
+          ))}
+        </div>
+      </aside>
+
+      <main className="min-w-0 flex-1 overflow-y-auto">
+        {thread && (
+          <div className="flex items-start gap-4 border-b border-base-300 bg-base-200 px-6 py-4">
+            <div className="min-w-0 flex-1">
+              <RootPreview comment={thread[0]} />
+            </div>
+            <span className="badge badge-primary gap-1">
+              <MessageCircle className="size-4" />
+              {thread.length}
+            </span>
+            <button className="btn btn-sm btn-ghost" onClick={() => setSelectedRoot(null)}>
+              Show all
+            </button>
           </div>
-        ) : (
-          comments.map((comment) => <CommentItem key={comment.id} comment={comment} />)
         )}
-      </div>
+
+        {visible.map((comment) => (
+          <CommentRow key={comment.id} comment={comment} onSelectRoot={thread ? undefined : setSelectedRoot} />
+        ))}
+
+        {comments.length === 0 && (
+          <div className="flex justify-center p-12 text-base-content/60">
+            {feed?.status === "loading" ? <span className="loading loading-spinner loading-lg" /> : "No comments yet"}
+          </div>
+        )}
+      </main>
     </div>
   );
 }
