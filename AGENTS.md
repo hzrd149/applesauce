@@ -14,6 +14,7 @@ Prioritize human readability and follow the patterns in surrounding repository c
 Events cross the trust boundary when they are added to an `EventStore`, which owns signature verification through its configurable `verifyEvent` (WASM, `OptimisticEventVerifier`). The relay layer, pools, and loaders are networking and must not verify events themselves.
 
 - Never hard-code nostr-tools' `verifyEvent` in a path that sees relay traffic. A JS signature check costs about 1.5 ms per event on the main thread and bypasses the app's faster verifier, so it is almost guaranteed to cause performance problems downstream.
+- When code requires an `EventStore` and every event it handles passes through `store.add()`, rely on the store's verifier instead of adding its own check or override.
 - When code must verify outside the store, use a configurable hook such as `verifyWrappedEvent` or a `verifyEvent` option with a static default, and keep it to low-volume paths.
 - Flag any new default verification in review, including security fixes that propose one.
 
