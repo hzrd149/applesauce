@@ -1,5 +1,6 @@
 import { subscribeSpyTo } from "@hirez_io/observer-spy";
-import { NostrEvent } from "applesauce-core/helpers/event";
+import { EventStore } from "applesauce-core/event-store";
+import { getEventHash, NostrEvent } from "applesauce-core/helpers/event";
 import { BehaviorSubject, lastValueFrom, of, Subject, throwError, toArray } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WS } from "vitest-websocket-mock";
@@ -25,6 +26,8 @@ let relay2: Relay;
 let group: RelayGroup;
 let mockEvent: NostrEvent;
 
+const user = new FakeUser();
+
 beforeEach(async () => {
   // Create mock relays
   mockRelay1 = new WS("wss://relay1.test", { jsonProtocol: true });
@@ -40,15 +43,8 @@ beforeEach(async () => {
   // Create group
   group = new RelayGroup([relay1, relay2]);
 
-  mockEvent = {
-    kind: 1,
-    id: "test-id",
-    pubkey: "test-pubkey",
-    created_at: 1234567890,
-    tags: [],
-    content: "test content",
-    sig: "test-sig",
-  };
+  // A JSON copy matches what relays send over the wire (no cached verification symbol)
+  mockEvent = JSON.parse(JSON.stringify(user.note("test content", { created_at: 1234567890 })));
 });
 
 afterEach(async () => {
@@ -654,7 +650,7 @@ describe("request() CR-02 gap closure — the group's own ERROR bookkeeping must
 
 describe("completeAfterIdle", () => {
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-  const event = (id: string) => ({ ...mockEvent, id });
+  const event = (content: string) => user.note(content);
 
   it("keeps receiving events from a streaming relay after another relay sends an empty EOSE", async () => {
     const complete = RelayGroup.completeAfterIdle({ grace: 50, idle: 80, cap: 2_000 });
@@ -802,5 +798,30 @@ describe("firstResponseTimeout", () => {
     // Only the whole-request timeout ends it
     await spy.onError();
     expect(spy.getError()).not.toBeInstanceOf(RelayGroupError);
+  });
+});
+
+describe("event verification", () => {
+  // An event claiming the user's pubkey with attacker-chosen content and a recomputed id but no valid signature
+  const forged = () => ({ ...mockEvent, content: "forged", id: getEventHash({ ...mockEvent, content: "forged" }) });
+
+  it("does not verify events by default", async () => {
+    const spy = subscribeSpyTo(group.subscription([{ kinds: [1] }], { id: "verify1" }));
+
+    await expect(mockRelay1).toReceiveMessage(["REQ", "verify1", { kinds: [1] }]);
+    mockRelay1.send(["EVENT", "verify1", forged()]);
+
+    // The relay layer is only networking, events are verified when they are added to an event store
+    expect(spy.getValues()).toEqual([expect.objectContaining({ content: "forged" })]);
+  });
+
+  it("drops events that fail the event store's verification", async () => {
+    const spy = subscribeSpyTo(group.subscription([{ kinds: [1] }], { id: "verify2", eventStore: new EventStore() }));
+
+    await expect(mockRelay1).toReceiveMessage(["REQ", "verify2", { kinds: [1] }]);
+    mockRelay1.send(["EVENT", "verify2", forged()]);
+    mockRelay1.send(["EVENT", "verify2", mockEvent]);
+
+    expect(spy.getValues()).toEqual([expect.objectContaining({ id: mockEvent.id })]);
   });
 });

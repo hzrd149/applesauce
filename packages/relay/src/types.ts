@@ -284,7 +284,7 @@ export type GroupRelayInput = Relay[] | Observable<Relay[]>;
 
 /** Options for a subscription on a group of relays */
 export type GroupSubscriptionOptions = RelaySubscriptionOptions & {
-  /** Deduplicate events with an event store (default is a temporary instance of EventMemory), null will disable deduplication */
+  /** Deduplicate events with an event store (default is a temporary EventMemory that does not verify events), null will disable deduplication */
   eventStore?: IEventStoreActions | IAsyncEventStoreActions | null;
 };
 
@@ -293,7 +293,7 @@ export type GroupReqOptions = RelayReqOptions;
 
 /** Options for a request on a group of relays */
 export type GroupRequestOptions = RelayRequestOptions & {
-  /** Deduplicate events with an event store (default is a temporary instance of EventMemory), null will disable deduplication */
+  /** Deduplicate events with an event store (default is a temporary EventMemory that does not verify events), null will disable deduplication */
   eventStore?: IEventStoreActions | IAsyncEventStoreActions | null;
   /** A custom operator that determines when the request should complete (default `RelayGroup.completeAfterIdle()`) */
   complete?: GroupRequestCompleteOperator;
