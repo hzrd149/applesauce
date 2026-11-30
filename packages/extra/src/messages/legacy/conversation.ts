@@ -10,7 +10,6 @@ import {
   isEncryptedContentFromCache,
   addSeenRelay,
   isHexKey,
-  verifyEvent,
   kinds,
   setEncryptedContentCache,
   mergeRelaySets,
@@ -451,12 +450,13 @@ export class LegacyConversation {
         throw new Error("Invalid conversation publication metadata");
 
       const event = entry.event;
+      // Check restored events with the event store's verifier, which owns signature verification
       if (
         !event ||
         event.kind !== kinds.EncryptedDirectMessage ||
         event.pubkey !== this.client.pubkey ||
         getLegacyMessageCorrespondent(event, this.client.pubkey) !== this.correspondent ||
-        !verifyEvent(event)
+        this.options.eventStore.verifyEvent?.(event) === false
       )
         throw new Error("Invalid conversation publication event");
       if (eventIds.has(event.id)) throw new Error("Duplicate conversation publication entry");

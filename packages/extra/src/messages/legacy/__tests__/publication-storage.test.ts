@@ -97,6 +97,33 @@ describe("legacy publication storage", () => {
     expect(pool.subscription).not.toHaveBeenCalled();
   });
 
+  it("checks restored publications with the event store's verifier", async () => {
+    const { storage } = storageAdapter();
+    const original = setup(storage);
+    const prepared = await original.conversation.prepareSend({ content: "verified by the store" });
+    original.client.dispose();
+
+    const { client, conversation } = setup(storage, false);
+    const verifyEvent = vi.fn(() => true);
+    client.eventStore.verifyEvent = verifyEvent;
+
+    expect((await conversation.loadPublications())[0].message.id).toBe(prepared.message.id);
+    expect(verifyEvent).toHaveBeenCalledWith(expect.objectContaining({ id: prepared.message.id }));
+  });
+
+  it("rejects restored publications the event store's verifier fails", async () => {
+    const { storage } = storageAdapter();
+    const original = setup(storage);
+    await original.conversation.prepareSend({ content: "tampered" });
+    original.client.dispose();
+
+    const { client, conversation, pool } = setup(storage, false);
+    client.eventStore.verifyEvent = () => false;
+
+    await expect(conversation.loadPublications()).rejects.toThrow("Invalid conversation publication event");
+    expect(pool.publish).not.toHaveBeenCalled();
+  });
+
   it("rejects unknown IDs even when the signed message exists in the shared EventStore", async () => {
     const { conversation, client, pool } = setup();
     const event = finalizeEvent(
