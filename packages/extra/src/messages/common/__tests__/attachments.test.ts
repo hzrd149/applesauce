@@ -163,7 +163,10 @@ describe("attachment content types", () => {
   it("keeps active types when allowed", async () => {
     const server = memoryServer();
     const file = await uploadEncryptedFile(page, server.upload);
-    const loaded = await loadAttachment({ ...file, type: "image/svg+xml" }, { fetch: server.fetch, allowActiveContent: true });
+    const loaded = await loadAttachment(
+      { ...file, type: "image/svg+xml" },
+      { fetch: server.fetch, allowActiveContent: true },
+    );
     expect(loaded.type).toBe("image/svg+xml");
   });
 });

@@ -1642,10 +1642,9 @@ describe("subscription", () => {
 
   it.each([1, Infinity])("reconnects after socket errors with a retry count of %s", async (count) => {
     relay.reconnectTimer = () => timer(30);
-    const spy = subscribeSpyTo(
-      relay.subscription({ kinds: [1] }, { id: "sub1", reconnect: { count, delay: 0 } }),
-      { expectErrors: true },
-    );
+    const spy = subscribeSpyTo(relay.subscription({ kinds: [1] }, { id: "sub1", reconnect: { count, delay: 0 } }), {
+      expectErrors: true,
+    });
 
     try {
       await expect(server).toReceiveMessage(["REQ", "sub1", { kinds: [1] }]);

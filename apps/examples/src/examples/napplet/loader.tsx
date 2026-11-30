@@ -382,12 +382,7 @@ function NappletPane({ pane }: { pane: Pane }) {
       ))}
       {initializationError === undefined && <p className="p-2">Starting napplet…</p>}
       {initializationError && <p className="p-2 text-error">{initializationError.message}</p>}
-      <iframe
-        ref={mountIframe}
-        sandbox="allow-scripts"
-        className="flex-1"
-        title={title(pane.napplet)}
-      />
+      <iframe ref={mountIframe} sandbox="allow-scripts" className="flex-1" title={title(pane.napplet)} />
     </div>
   );
 }

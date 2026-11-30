@@ -174,9 +174,7 @@ export function createOutboxRouter(config: KehtoOutboxOptions): OutboxRouter {
       const filters = nostrFilters as Filter[];
       const authors = options?.authors ?? filters.flatMap((filter) => filter.authors ?? []);
       const hinted = config.allowRelayHints ? options?.relays : undefined;
-      const relays = hinted?.length
-        ? hinted
-        : (await planOutboxRelays(config, [...new Set(authors)])).relays;
+      const relays = hinted?.length ? hinted : (await planOutboxRelays(config, [...new Set(authors)])).relays;
       const events = await queryThroughStore(config, relays, filters, options?.limit);
 
       // Kehto expects a promise here; subscription paths keep their observable pipeline.

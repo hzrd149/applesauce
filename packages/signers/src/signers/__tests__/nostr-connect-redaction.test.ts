@@ -57,10 +57,7 @@ async function createPairedClient(handler: (request: { id: string; method: strin
           kind: kinds.NostrConnect,
           created_at: unixNow(),
           tags: [["p", clientClientPubkey]],
-          content: await remote.nip44.encrypt(
-            clientClientPubkey,
-            JSON.stringify({ id: request.id, ...response }),
-          ),
+          content: await remote.nip44.encrypt(clientClientPubkey, JSON.stringify({ id: request.id, ...response })),
         }),
       );
     }),
