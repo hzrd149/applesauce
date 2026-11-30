@@ -55,6 +55,8 @@ export interface NdrTransportOptions {
   actionTimeoutMs?: number;
   /** The callback for subscription failures that NDR's callback contract cannot propagate */
   onSubscriptionError: (error: unknown) => void;
+  /** A synchronous method that verifies event hashes and signatures, such as a WASM verifier (default nostr-tools verifyEvent) */
+  verifyEvent?: typeof verifyEvent;
 }
 
 /** Runtime-compatible NDR hooks with explicit ownership of their subscriptions and pending work */
@@ -99,11 +101,21 @@ export function createNdrTransport(context: NdrTransportContext, options: NdrTra
     );
   }
 
+  const verifyTransportEvent = options.verifyEvent ?? verifyEvent;
+
+  // Instances this transport has checked, so events re-filtered or re-emitted by the store are not verified twice
+  const verifiedEvents = new WeakSet<NostrEvent>();
+
   function isVerified(event: NostrEvent): event is VerifiedEvent {
+    if (verifiedEvents.has(event)) return true;
+
     // Cached rumors and optimistic verification must not enter a cryptographic runtime.
     if (typeof event.sig !== "string") return false;
     const { id, pubkey, kind, tags, content, created_at, sig } = event;
-    return verifyEvent({ id, pubkey, kind, tags, content, created_at, sig });
+    const verified = verifyTransportEvent({ id, pubkey, kind, tags, content, created_at, sig });
+
+    if (verified) verifiedEvents.add(event);
+    return verified;
   }
 
   function storeEvent(event: VerifiedEvent) {

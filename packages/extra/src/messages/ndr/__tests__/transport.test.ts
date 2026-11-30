@@ -1,5 +1,5 @@
 import { EventStore } from "applesauce-core";
-import { fakeVerifyEvent, finalizeEvent, getPublicKey, type NostrEvent } from "applesauce-core/helpers";
+import { fakeVerifyEvent, finalizeEvent, getPublicKey, verifyEvent, type NostrEvent } from "applesauce-core/helpers";
 import { RelayGroup, type Relay, type RelayPool, type RelayReqMessage } from "applesauce-relay";
 import { PrivateKeySigner } from "applesauce-signers";
 import {
@@ -74,6 +74,36 @@ describe("standalone NDR transport", () => {
     incoming.next(envelope("valid"));
     expect(receive).toHaveBeenCalledTimes(1);
     expect(receive.mock.calls[0][0].content).toBe("valid");
+  });
+
+  it("verifies each incoming envelope once with the verifyEvent option", async () => {
+    const verify = vi.fn(verifyEvent);
+    const { transport, pool, incoming, fetched } = create({ verifyEvent: verify });
+
+    const receive = vi.fn();
+    transport.nostrSubscribe({ kinds: [1060] }, receive);
+    const event = envelope("live");
+    incoming.next(event);
+    expect(receive).toHaveBeenCalledTimes(1);
+    expect(verify).toHaveBeenCalledTimes(1);
+
+    vi.useFakeTimers();
+    pool.request.mockReturnValue(fetched);
+    const fetching = transport.nostrFetch({ kinds: [1060] });
+    fetched.next(envelope("fetched"));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await fetching).toHaveLength(2);
+    // The stored live envelope was already checked by this transport
+    expect(verify).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects envelopes the verifyEvent option fails", async () => {
+    const { transport, incoming } = create({ verifyEvent: ((_event: NostrEvent) => false) as typeof verifyEvent });
+
+    const receive = vi.fn();
+    transport.nostrSubscribe({ kinds: [1060] }, receive);
+    incoming.next(envelope());
+    expect(receive).not.toHaveBeenCalled();
   });
 
   it("reports synchronous pool construction errors through each hook's error contract", async () => {
