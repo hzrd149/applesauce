@@ -71,16 +71,16 @@
   "devDependencies": {
     "@testing-library/react": "16.3.3",
     "@types/hash-sum": "^1.0.2",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "applesauce-actions": "^7.1.0",
     "applesauce-content": "^7.1.0",
-    "jsdom": "31.0.0",
+    "jsdom": "31.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "rimraf": "^6.1.4",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   },
   "funding": {
     "type": "lightning",

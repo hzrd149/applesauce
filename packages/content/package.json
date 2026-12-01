@@ -79,7 +79,7 @@
     "applesauce-signers": "^7.1.0",
     "rimraf": "^6.1.4",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   },
   "peerDependencies": {
     "@cashu/cashu-ts": "^4.11.0"

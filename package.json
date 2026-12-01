@@ -19,23 +19,23 @@
     "docs": "cd apps/docs && pnpm dev"
   },
   "dependencies": {
-    "@changesets/cli": "^3.0.3",
+    "@changesets/cli": "^3.1.0",
     "typedoc": "^0.28.20"
   },
   "devDependencies": {
-    "@changesets/changelog-git": "^1.0.0",
-    "@changesets/read": "^1.0.1",
-    "@changesets/types": "^7.0.0",
+    "@changesets/changelog-git": "^1.0.1",
+    "@changesets/read": "^1.1.0",
+    "@changesets/types": "^7.1.0",
     "@hirez_io/observer-spy": "^2.2.0",
-    "@vitest/browser": "^5.1.0",
-    "@vitest/browser-playwright": "^5.1.0",
-    "@vitest/coverage-v8": "^5.1.0",
+    "@vitest/browser": "^5.1.2",
+    "@vitest/browser-playwright": "^5.1.2",
+    "@vitest/coverage-v8": "^5.1.2",
     "esbuild": "^0.28.2",
-    "playwright": "^1.65.0",
-    "prettier": "^3.9.10",
-    "turbo": "^2.11.10",
+    "playwright": "^1.65.1",
+    "prettier": "^3.10.1",
+    "turbo": "^2.11.13",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.0",
+    "vitest": "^5.1.2",
     "vitest-websocket-mock": "^0.8.0"
   },
   "engines": {
@@ -46,5 +46,5 @@
     "glob": ">=11.1.0",
     "tar-fs": ">=2.1.4"
   },
-  "packageManager": "pnpm@12.11.2"
+  "packageManager": "pnpm@12.25.1"
 }
