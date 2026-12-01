@@ -143,7 +143,7 @@
     "better-sqlite3": "^13.0.3",
     "rimraf": "^6.1.4",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.0",
+    "vitest": "^5.1.2",
     "vitest-websocket-mock": "^0.8.0",
     "ws": "^8.22.2"
   },

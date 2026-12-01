@@ -100,11 +100,11 @@
   "devDependencies": {
     "@hirez_io/observer-spy": "^2.2.0",
     "@types/hash-sum": "^1.0.2",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "nostr-tools": "^2.26.0",
     "rimraf": "^6.1.4",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   },
   "funding": {
     "type": "lightning",
