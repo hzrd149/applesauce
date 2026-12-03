@@ -43,7 +43,7 @@ export function createWrappedMessageProtocol(config: NostrMessageProtocolOptions
       content: rumor.content,
       status: rumor.pubkey === account.pubkey ? "sent" : "received",
     });
-    // Kehto authorizes background decryption; the receiver owns all envelope processing.
+    // createKehtoDmService requires the context's decrypt opt-in; the receiver owns all envelope processing.
     const liveLoading$ = concat(defer(() => client.start()).pipe(ignoreElements()), NEVER).pipe(
       finalize(() => client.stop()),
       share(),

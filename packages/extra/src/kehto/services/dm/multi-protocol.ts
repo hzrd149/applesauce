@@ -93,6 +93,7 @@ interface SessionHistory {
 function conversationIdFor(store: DmMemoryStore, participants: readonly string[]) {
   const unique = [...new Set(participants)];
   const id = store.conversationIdFor(unique);
+  // DmMemoryStore always returns "direct:" ids but reports conversations with "group:" ids as groups
   return unique.length > 2 ? id.replace(/^direct:/, "group:") : id;
 }
 

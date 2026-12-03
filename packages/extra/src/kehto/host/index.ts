@@ -38,7 +38,7 @@ export function createKehtoHost(context: KehtoContext, options: KehtoHostOptions
       const controller = instances.get(windowId);
       const port = originRegistry.getPort(windowId);
 
-      // Kehto 0.32 observes messages before synchronously registering the session
+      // Kehto observes messages before synchronously registering the session
       // and queuing shell.init. Check after dispatch, without requiring a guest acknowledgment.
       queueMicrotask(() => {
         if (destroyed || !controller || instances.get(windowId) !== controller) return;

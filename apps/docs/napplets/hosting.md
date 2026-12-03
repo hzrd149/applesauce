@@ -11,12 +11,12 @@ description: Host concurrent Kehto napplets using a shared applesauce store, rel
 Install `applesauce-extra` and its optional Kehto peers. These ranges match the integration's current peer dependencies:
 
 ```sh
-pnpm add applesauce-extra @kehto/nip@^0.8.0 @kehto/runtime@^0.28.1 @kehto/services@^0.30.1 @kehto/shell@^0.32.0
+pnpm add applesauce-extra @kehto/nip@^0.8.1 @kehto/runtime@^0.31.1 @kehto/services@^0.36.0 @kehto/shell@^0.36.0
 ```
 
 Use `applesauce-extra/kehto/host` in browser code. For server rendering, create the host only after the browser is available.
 
-The host uses Kehto 0.32's MessagePort transport: window messaging establishes the initial handshake, then readiness, requests, and host messages use the bound port. Browser regressions cover shell 0.32.0 with runtime 0.28.1, services 0.30.1, and nip 0.8.0.
+The host uses Kehto's MessagePort transport: window messaging establishes the initial handshake, then readiness, requests, and host messages use the bound port. Browser regressions cover shell 0.36.0 with runtime 0.31.1, services 0.36.0, and nip 0.8.1.
 
 ## Basic usage
 

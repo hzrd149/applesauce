@@ -1,6 +1,6 @@
 import type { DmSendRequest } from "@kehto/services";
 
-/** Retains prepared handles for Kehto's window-scoped caller retry identities */
+/** Retains prepared handles keyed by requesting window and Kehto's caller retry identity */
 export class DmPreparationCache<T> {
   private readonly entries = new Map<string, { request: string; preparation: Promise<T> }>();
 

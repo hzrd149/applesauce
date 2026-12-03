@@ -168,7 +168,7 @@ export function createResourceOptions(options: KehtoResourceOptions): ResourceSe
     },
     fetch: async (input, request) => {
       const { signal } = request;
-      // Accept kehto's legacy blossom:sha256: resource URLs
+      // Accept the older blossom:sha256:<hash> spelling, which current Kehto and napplet packages no longer emit
       const url = new URL(input.replace(/^blossom:sha256:/i, "blossom:"));
       let result: { bytes: Uint8Array; type: string };
       const scheme = url.protocol.slice(0, -1);
