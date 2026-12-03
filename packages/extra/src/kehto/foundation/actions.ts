@@ -1,3 +1,4 @@
+import type { ApprovalSignal } from "@kehto/runtime";
 import { ActionRunner } from "applesauce-actions";
 import type { EventStore } from "applesauce-core";
 import type { NostrEvent } from "applesauce-core/helpers";
@@ -38,51 +39,72 @@ export interface ActionExecutorOptions {
   writeRelays: (pubkey: string) => Promise<string[]>;
 }
 
+/** The relays and approval Kehto granted a planned action */
+export interface ApprovedActionPlan {
+  /** The approved relays, the only destinations a planned action may contact */
+  relays?: readonly string[];
+  /** The signal revoked when the approval ends */
+  signal?: ApprovalSignal;
+}
+
 /** Creates an action executor with approval, guarded signing, and store-backed publishing */
 export function createActionExecutor(config: ActionExecutorOptions) {
   const { eventStore, withAccount, writeRelays } = config;
 
-  async function runAction(windowId: string, action: (tools: ActionTools) => Promise<void>) {
+  async function runAction(
+    windowId: string,
+    action: (tools: ActionTools) => Promise<void>,
+    plan: ApprovedActionPlan = {},
+  ) {
     try {
       return await withAccount(async ({ account, signal }) => {
-        // Check again after approval: a timed-out prompt must never sign or publish later.
+        // A timed-out prompt or ended approval must never sign or publish later.
+        const assertActive = () => {
+          signal.throwIfAborted();
+          if (plan.signal?.aborted) throw new Error("policy denied");
+        };
         const signer: ISigner = {
           nip04: account.signer.nip04,
           nip44: account.signer.nip44,
           getPublicKey: async () => {
-            signal.throwIfAborted();
+            assertActive();
             return account.pubkey;
           },
           signEvent: async (template) => {
-            signal.throwIfAborted();
+            assertActive();
             const event = await createApprovingSigner(account.signer, {
               windowId,
               approve: async (request) => {
-                signal.throwIfAborted();
+                assertActive();
                 if (!config.approve) throw new Error("No approval callback configured");
                 const approved = await config.approve(request);
-                signal.throwIfAborted();
+                assertActive();
                 return approved;
               },
               minimumTimestamp: template.created_at,
             })!.signEvent(template);
-            signal.throwIfAborted();
+            assertActive();
             return event;
           },
         };
         let publishedEvent: NostrEvent | undefined;
         const publish = async (signed: NostrEvent, relays?: string[]) => {
-          const destinations = relays?.length ? relays : await writeRelays(account.pubkey);
-          signal.throwIfAborted();
+          // Planned actions publish only to the relays the user approved
+          const destinations = plan.relays
+            ? [...plan.relays]
+            : relays?.length
+              ? relays
+              : await writeRelays(account.pubkey);
+          assertActive();
           await publishThroughStore(config, destinations, signed);
-          signal.throwIfAborted();
+          assertActive();
           publishedEvent = signed;
         };
         const runner = new ActionRunner(eventStore, signer, publish);
         // The guarded publisher inserts events after checking account ownership.
         runner.saveToStore = false;
         await action({ runner, signer, publish, account, signal });
-        signal.throwIfAborted();
+        assertActive();
         return { ok: true, event: publishedEvent, eventId: publishedEvent?.id };
       });
     } catch (err) {

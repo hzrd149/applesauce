@@ -227,3 +227,61 @@ describe("common reliability", () => {
     expect(publish).not.toHaveBeenCalled();
   });
 });
+
+describe("planned common", () => {
+  const relayList = (key: Uint8Array, tags: string[][]) =>
+    finalizeEvent({ kind: kinds.RelayList, created_at: unixNow(), content: "", tags }, key);
+
+  async function plannedSetup() {
+    const { config, publish } = setup();
+    const req = vi.fn(() => NEVER);
+    config.pool = { publish, req } as unknown as RelayPool;
+    config.eventStore.add(relayList(new Uint8Array(32).fill(1), [["r", "wss://alice.relay.com/"]]));
+    const common = createCommonOptions(config);
+    // The planning snapshot resolves the signer's public key asynchronously
+    await vi.waitFor(() => expect(common.planRelays!("follow", [])).toEqual(["wss://alice.relay.com/"]));
+    return { config, publish, req, common };
+  }
+
+  it("plans reactions to the user's outboxes and the known author's inboxes", async () => {
+    const { config, common } = await plannedSetup();
+    const bobKey = new Uint8Array(32).fill(2);
+    config.eventStore.add(relayList(bobKey, [["r", "wss://bob-in.relay.com/", "read"]]));
+    const note = config.eventStore.add(
+      finalizeEvent({ kind: 1, created_at: unixNow(), content: "hi", tags: [] }, bobKey),
+    )!;
+
+    expect(common.planRelays!("react", note.id)).toEqual(["wss://alice.relay.com/", "wss://bob-in.relay.com/"]);
+    expect(common.planRelays!("react", "f".repeat(64))).toEqual(["wss://alice.relay.com/", "wss://relay.example/"]);
+  });
+
+  it("publishes planned actions only to the approved relays", async () => {
+    const { publish, common } = await plannedSetup();
+    const result = await common.follow!(["a".repeat(64)], { windowId: "w", relays: ["wss://approved.relay.com/"] });
+
+    expect(result.ok).toBe(true);
+    expect(publish).toHaveBeenCalledWith(["wss://approved.relay.com/"], expect.objectContaining({ kind: 3 }));
+  });
+
+  it("reads planned lookups from the approved relays instead of the store's loaders", async () => {
+    const { req, common } = await plannedSetup();
+    const result = await common.getProfile!("b".repeat(64), { windowId: "w", relays: ["wss://approved.relay.com/"] });
+
+    expect(result).toMatchObject({ ok: true, profile: null });
+    expect(req).toHaveBeenCalledWith(["wss://approved.relay.com/"], [{ kinds: [0], authors: ["b".repeat(64)] }]);
+  });
+
+  it("refuses a planned action whose approval ended", async () => {
+    const { publish, common } = await plannedSetup();
+    const controller = new AbortController();
+    controller.abort();
+    const result = await common.follow!(["a".repeat(64)], {
+      windowId: "w",
+      relays: ["wss://approved.relay.com/"],
+      signal: controller.signal,
+    });
+
+    expect(result.ok).toBe(false);
+    expect(publish).not.toHaveBeenCalled();
+  });
+});

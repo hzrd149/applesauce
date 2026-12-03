@@ -9,14 +9,18 @@ export function createReportService({
   loadEvent,
 }: Pick<CommonContext, "runAction" | "loadEvent">): Pick<CommonServiceOptions, "report"> {
   return {
-    report: (target, reason, text, { windowId }) =>
-      runAction(windowId, async ({ runner }) => {
-        if (target.type === "pubkey") {
-          return runner.run(ReportUser, toPubkey(target.pubkey), reason as ReportReason, text);
-        }
+    report: (target, reason, text, approved) =>
+      runAction(
+        approved.windowId,
+        async ({ runner }) => {
+          if (target.type === "pubkey") {
+            return runner.run(ReportUser, toPubkey(target.pubkey), reason as ReportReason, text);
+          }
 
-        const pubkey = target.pubkey ? toPubkey(target.pubkey) : (await loadEvent(target.id)).pubkey;
-        await runner.run(ReportEvent, { id: target.id, pubkey }, reason as ReportReason, text);
-      }),
+          const pubkey = target.pubkey ? toPubkey(target.pubkey) : (await loadEvent(target.id, approved)).pubkey;
+          await runner.run(ReportEvent, { id: target.id, pubkey }, reason as ReportReason, text);
+        },
+        approved,
+      ),
   };
 }

@@ -31,11 +31,19 @@ export interface KehtoCommonOptions {
   approve?: (request: KehtoSignRequest) => boolean | Promise<boolean>;
 }
 
-/** Creates {@link CommonServiceOptions} for store-backed NAP-COMMON lookups and social actions */
-export function createCommonOptions(config: KehtoCommonOptions): CommonServiceOptions {
+/** Common service options that track the active account for relay planning until disposed */
+export interface KehtoCommonServiceOptions extends CommonServiceOptions {
+  /** Stops tracking the active account and fallback relays */
+  dispose(): void;
+}
+
+/** Creates {@link CommonServiceOptions} for store-backed NAP-COMMON lookups and social actions with relay planning */
+export function createCommonOptions(config: KehtoCommonOptions): KehtoCommonServiceOptions {
   const context = createCommonContext(config);
 
   return {
+    planRelays: context.planRelays,
+    dispose: context.dispose,
     ...createProfileService(context),
     ...createContactsService(context),
     ...createReactionService(context),

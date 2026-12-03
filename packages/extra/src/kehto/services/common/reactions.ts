@@ -16,17 +16,24 @@ export function createReactionService({
   "react"
 > {
   return {
-    react: (id, reaction, href, { windowId }) =>
-      runAction(windowId, async ({ signer, publish, account }) => {
-        const target = await loadEvent(id);
-        const emoji = href ? { shortcode: reaction.replace(/^:|:$/g, ""), url: href } : reaction;
-        const event = await ReactionFactory.create(target, emoji).sign(signer);
-        // Load both relay lists through the host loaders before routing the reaction.
-        const [outboxes, mailboxes] = await Promise.all([
-          writeRelays(account.pubkey),
-          settle(eventStore.replaceable(kinds.RelayList, target.pubkey), undefined, timeout),
-        ]);
-        await publish(event, mergeRelaySets(outboxes, mailboxes ? getInboxes(mailboxes) : []));
-      }),
+    react: (id, reaction, href, approved) =>
+      runAction(
+        approved.windowId,
+        async ({ signer, publish, account }) => {
+          const target = await loadEvent(id, approved);
+          const emoji = href ? { shortcode: reaction.replace(/^:|:$/g, ""), url: href } : reaction;
+          const event = await ReactionFactory.create(target, emoji).sign(signer);
+          // A planned reaction already knows its approved relays
+          if (approved.relays) return publish(event);
+
+          // Load both relay lists through the host loaders before routing the reaction.
+          const [outboxes, mailboxes] = await Promise.all([
+            writeRelays(account.pubkey),
+            settle(eventStore.replaceable(kinds.RelayList, target.pubkey), undefined, timeout),
+          ]);
+          await publish(event, mergeRelaySets(outboxes, mailboxes ? getInboxes(mailboxes) : []));
+        },
+        approved,
+      ),
   };
 }

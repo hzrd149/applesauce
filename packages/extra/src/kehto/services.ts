@@ -105,9 +105,24 @@ export function createKehtoCommonService(
   const account$ = kehtoAccount$(context);
   const { eventStore, pool, timeout, fallbackRelays, approve } = context;
 
-  return createCommonService(
-    createCommonOptions({ eventStore, pool, account$, timeout, fallbackRelays, approve, ...options }),
-  );
+  const commonOptions = createCommonOptions({
+    eventStore,
+    pool,
+    account$,
+    timeout,
+    fallbackRelays,
+    approve,
+    ...options,
+  });
+  const common = createCommonService(commonOptions);
+
+  return {
+    ...common,
+    onUnregistered: () => {
+      common.onUnregistered?.();
+      commonOptions.dispose();
+    },
+  };
 }
 
 /** Creates an applesauce-backed Kehto upload service */
