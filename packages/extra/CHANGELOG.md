@@ -1,5 +1,36 @@
 # applesauce-extra
 
+## 7.5.0
+
+### Minor Changes
+
+- 0504e9f: Require Kehto services 0.36, shell 0.36, runtime 0.31.1, and nip 0.8.1 as optional peer dependencies
+- e2fe039: Add a `maxServerHints` option to the Kehto resource service that limits napplet Blossom server hints to 10 by default
+- 69362cc: Plan relays for Kehto COMMON lookups and social actions so `createKehtoCommonService` works with shell permissions
+- 3ae974c: Plan Kehto COUNT relays with `planCount` so `createKehtoCountService` counts only approved relays under shell permissions
+- 4ab4036: Support Kehto shell `permissions` in `createKehtoHost` by admitting each napplet's granted domains and supplying default approval timers
+- c162487: Plan Kehto LISTS mutations so `createKehtoListsService` works with shell permissions
+- 8120155: Support Kehto planned OUTBOX execution in `createOutboxRouter` so napplets can read and publish with approved relay hints when the host enables `allowRelayHints` and shell permissions
+- 7d69fef: Authorize each Blossom and HTTPS origin through Kehto's `authorizeNetwork` in `createResourceOptions` so resource fetches are approved under shell permissions
+- 8399883: Plan Kehto uploads to the user's primary Blossom server so `createKehtoUploadService` works with shell permissions, without mirroring planned uploads
+
+### Patch Changes
+
+- 0504e9f: Apply the `createKehtoCvmService` `timeoutMs` option to napplet ContextVM requests and registry calls that set no timeout of their own
+- 322e98a: Fix `createKehtoCvmService` silently dropping napplet `cvm.registry.*` messages
+- bccc996: Fix `createKehtoCvmService` bypassing runtime permission checks and revocations for napplet ContextVM requests
+- 322e98a: Throw a `RangeError` from `createKehtoCvmService` and `createCvmTransport` when `timeoutMs` is not an integer from 1 to 300000
+- 44ea25a: Fix `createCvmTransport` ignoring napplet ContextVM cancellations and aborted request signals
+- f0c59b4: Advertise the `receive` capability in the Kehto DM service status, matching Kehto's own DM adapters
+- 3a9fcf6: Hide the host page URL from napplets by setting `referrerpolicy="no-referrer"` on iframes mounted by `createKehtoHost`
+- 3a9fcf6: Call the `createKehtoHost` `onNappletRevoked` shell hook with reason `"host"` when an instance is destroyed by the application, a readiness timeout, or host destruction
+- 2da4884: Fix `createKehtoHost` instances failing to send messages without services and breaking class-based service handlers
+- 38d67b0: Fix Kehto identity service replies being dropped once the service is attached to a runtime
+- 3f63248: Make `createOutboxRouter` direct queries, subscriptions and publishes add allowed relay hints to the planned relays instead of replacing them
+- 40e1755: Stop sending Kehto outbox publishes to fallback relays for recipients without a relay list
+- 8120155: Honor the napplet `timeoutMs` option in Kehto `outbox.query` requests
+- 201266a: Route `createKehtoRelayPool` request events through the event store so they are verified and deduplicated like subscriptions
+
 ## 7.4.1
 
 ### Patch Changes
