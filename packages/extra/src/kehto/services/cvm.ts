@@ -1,4 +1,4 @@
-import type { ServiceHandler } from "@kehto/runtime";
+import type { ServiceHandler, ServiceRuntimeContext } from "@kehto/runtime";
 import {
   createCvmService,
   type CvmRequestMessage,
@@ -127,6 +127,7 @@ function withDefaultTimeout<T extends { type: string }>(message: T, timeoutMs: n
 /** Creates a ContextVM service with isolated window sessions and shell-owned ephemeral keys */
 export function createKehtoCvmService(context: KehtoPoolContext, options: KehtoCvmOptions = {}): KehtoCvmService {
   const windows = new Map<string, CvmService>();
+  let runtimeContext: ServiceRuntimeContext | undefined;
   let disposed = false;
 
   function destroyWindow(windowId: string) {
@@ -144,6 +145,21 @@ export function createKehtoCvmService(context: KehtoPoolContext, options: KehtoC
     for (const windowId of windows.keys()) destroyWindow(windowId);
   }
 
+  // Each window's Kehto service authorizes its operations through the runtime it is attached to
+  function attach(registeredContext: ServiceRuntimeContext) {
+    runtimeContext = registeredContext;
+    for (const window of windows.values()) window.onRegistered?.(registeredContext);
+  }
+
+  function detach() {
+    runtimeContext = undefined;
+    dispose();
+  }
+
+  function revokeWindow(windowId: string) {
+    windows.get(windowId)?.onPermissionRevoked?.(windowId);
+  }
+
   return {
     descriptor: { name: "cvm", version: "1.0.0", description: "Applesauce-backed NAP-CVM service" },
     handleMessage: (windowId, message, send) => {
@@ -152,6 +168,7 @@ export function createKehtoCvmService(context: KehtoPoolContext, options: KehtoC
       let window = windows.get(windowId);
       if (!window) {
         window = createCvmService(createCvmOptions(context, options));
+        if (runtimeContext) window.onRegistered?.(runtimeContext);
         windows.set(windowId, window);
       }
 
@@ -161,8 +178,10 @@ export function createKehtoCvmService(context: KehtoPoolContext, options: KehtoC
         if (windows.get(windowId) === currentWindow) send(reply);
       });
     },
+    onRegistered: attach,
+    onUnregistered: detach,
+    onPermissionRevoked: revokeWindow,
     onWindowDestroyed: destroyWindow,
-    onUnregistered: dispose,
     dispose,
   };
 }

@@ -2,6 +2,7 @@ import { EventStore } from "applesauce-core";
 import { finalizeEvent, type NostrEvent, unixNow } from "applesauce-core/helpers";
 import { nip44 } from "applesauce-core/helpers/encryption";
 import { getPublicKey } from "applesauce-core/helpers/keys";
+import type { ServiceRuntimeContext } from "@kehto/runtime";
 import type { RelayPool } from "applesauce-relay";
 import { Subject } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -349,6 +350,52 @@ describe("CVM", () => {
     await vi.advanceTimersByTimeAsync(0);
     discoverController.abort();
     await discoveryRejected;
+  });
+
+  it("authorizes requests through the runtime for new and existing windows", async () => {
+    const { pool, service } = create();
+    const authorizeOperation = vi.fn(async () => ({ status: "denied" as const }));
+    const send = vi.fn();
+    service.handleMessage("existing", { type: "cvm.discover", id: "discover" }, send);
+    service.onRegistered!({ authorizeOperation } as unknown as ServiceRuntimeContext);
+
+    service.handleMessage("existing", request, send);
+    service.handleMessage("new", request, send);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(authorizeOperation).toHaveBeenCalledWith(
+      "existing",
+      "cvm.request",
+      expect.any(Array),
+      expect.any(Function),
+      expect.anything(),
+    );
+    expect(authorizeOperation).toHaveBeenCalledWith(
+      "new",
+      "cvm.request",
+      expect.any(Array),
+      expect.any(Function),
+      expect.anything(),
+    );
+    expect(send).toHaveBeenCalledWith({ type: "cvm.request.result", id: request.id, error: "policy denied" });
+    expect(pool.publish).not.toHaveBeenCalled();
+  });
+
+  it("retires a window's pending requests when its permissions are revoked", async () => {
+    const { incoming, pool, service } = create();
+    const send = vi.fn();
+    service.handleMessage("one", request, send);
+    await vi.advanceTimersByTimeAsync(0);
+    const sent = readRequest(pool.publish.mock.calls[0][1] as NostrEvent);
+
+    service.onPermissionRevoked!("one");
+    incoming.next({ type: "EVENT", event: response(sent.clientPubkey, sent.message.id), from: relays[0] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send).not.toHaveBeenCalled();
+
+    service.handleMessage("one", request, send);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pool.publish).toHaveBeenCalledTimes(2);
   });
 
   it("times out unanswered requests", async () => {
