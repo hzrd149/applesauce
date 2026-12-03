@@ -5,7 +5,12 @@ import { combineLatest, startWith } from "rxjs";
 import { kehtoAccount$, type KehtoAccount } from "../foundation/account.js";
 import { decryptForNapplet$ } from "../foundation/encryption.js";
 import { createKehtoRelayPool } from "../foundation/pool.js";
-import { relaySelection$, selectRelayTier, type KehtoRelaySelection } from "../foundation/relays.js";
+import {
+  relaySelection$,
+  selectRelayTier,
+  selectWriteRelays,
+  type KehtoRelaySelection,
+} from "../foundation/relays.js";
 import { createKehtoSigner } from "../foundation/signer.js";
 import { configured$ } from "../helpers.js";
 import type { KehtoContext } from "../types.js";
@@ -99,13 +104,14 @@ export function createKehtoShellAdapter(context: KehtoContext, options?: KehtoSh
           snapshot.selection,
         ),
     },
+    // Kehto never reads relay settings; these only answer host code calling the adapter directly
     relayConfig: {
       addRelay: () => {},
       removeRelay: () => {},
       getRelayConfig: () => ({
         discovery: [],
         super: [],
-        outbox: selectRelayTier(context.eventStore, [], snapshot.account?.pubkey, snapshot.fallbackRelays),
+        outbox: selectWriteRelays(context.eventStore, snapshot.account?.pubkey, snapshot.fallbackRelays),
       }),
       getNip66Suggestions: () => [],
     },
@@ -113,7 +119,7 @@ export function createKehtoShellAdapter(context: KehtoContext, options?: KehtoSh
       getUserPubkey: () => snapshot.account?.pubkey ?? null,
       getSigner: (windowId) => createKehtoSigner(snapshot.account?.signer, context, windowId),
     },
-    // Follow the store's verification policy
+    // Kehto never calls this; relay events are verified when added to the event store
     crypto: { verifyEvent: async (event) => context.eventStore.verifyEvent?.(event) ?? true },
     windowManager: { createWindow: () => null },
     config: { getNappUpdateBehavior: () => "banner" },
@@ -134,12 +140,21 @@ export function createKehtoShellAdapter(context: KehtoContext, options?: KehtoSh
   const overrides = options?.overrides;
   if (overrides) {
     for (const key of Object.keys(overrides) as (keyof KehtoShellOverrides)[]) {
-      const value = overrides[key];
-      const current = adapter[key];
-      (adapter as unknown as Record<string, unknown>)[key] =
-        value && typeof value === "object" && current && typeof current === "object" ? { ...current, ...value } : value;
+      applyOverride(adapter, key, overrides[key]);
     }
   }
 
   return adapter;
+}
+
+/** Merges a partial hook group into the adapter's defaults, or replaces a hook function */
+function applyOverride<Key extends keyof KehtoShellOverrides>(
+  adapter: KehtoShellAdapter,
+  key: Key,
+  override: KehtoShellOverrides[Key],
+) {
+  const current = adapter[key];
+  const isHookGroup = typeof override === "object" && override !== null && typeof current === "object";
+  // A partial group merged over its complete default is a complete group
+  adapter[key] = (isHookGroup ? { ...current, ...override } : override) as KehtoShellAdapter[Key];
 }
