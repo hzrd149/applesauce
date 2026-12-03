@@ -3,9 +3,11 @@ import { finalizeEvent, kinds, unixNow } from "applesauce-core/helpers";
 import { getPublicKey } from "applesauce-core/helpers/keys";
 import type { RelayPool } from "applesauce-relay";
 import { PrivateKeySigner } from "applesauce-signers";
-import { Subject } from "rxjs";
+import { BehaviorSubject, Subject } from "rxjs";
+import type { ServiceRuntimeContext } from "@kehto/runtime";
+import type { ISigner } from "applesauce-signers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createKehtoShellAdapter } from "../../index.js";
+import { createKehtoIdentityService, createKehtoShellAdapter } from "../../index.js";
 import type { KehtoContext } from "../../types.js";
 import { createIdentityOptions } from "../identity.js";
 
@@ -138,6 +140,38 @@ describe("identity", () => {
     expect(await identity.getBlocked!(bob, message)).toEqual([alice]);
     expect(getBlocked).toHaveBeenCalledWith(bob, message);
     expect(await identity.getMutes!(alice, {} as any)).toEqual([bob]);
+  });
+
+  it("replies to requests once attached to a runtime", async () => {
+    const service = createKehtoIdentityService(await create());
+    service.onRegistered!({} as ServiceRuntimeContext);
+    const send = vi.fn();
+
+    service.handleMessage("one", { type: "identity.getPublicKey", id: "pubkey" } as any, send);
+    service.handleMessage("one", { type: "identity.getProfile", id: "profile" } as any, send);
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+
+    expect(send).toHaveBeenCalledWith({ type: "identity.getPublicKey.result", id: "pubkey", pubkey: alice });
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: "identity.getProfile.result", id: "profile" }));
+    service.onUnregistered!();
+  });
+
+  it("drops replies started before an account switch", async () => {
+    const signer$ = new BehaviorSubject<ISigner | undefined>(signer);
+    const service = createKehtoIdentityService(await create({ signer: signer$ }));
+    service.onRegistered!({} as ServiceRuntimeContext);
+    const send = vi.fn();
+
+    // The missing profile keeps the request pending until the timeout
+    service.handleMessage("one", { type: "identity.getProfile", id: "stale" } as any, send);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    signer$.next(new PrivateKeySigner(bobKey));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(send).not.toHaveBeenCalled();
+
+    service.handleMessage("one", { type: "identity.getPublicKey", id: "fresh" } as any, send);
+    await vi.waitFor(() => expect(send).toHaveBeenCalledWith(expect.objectContaining({ id: "fresh", pubkey: bob })));
+    service.onUnregistered!();
   });
 
   it("returns null for a missing profile after the timeout", async () => {

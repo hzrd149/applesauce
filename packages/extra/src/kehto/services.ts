@@ -68,17 +68,24 @@ export function createKehtoIdentityService(
   const account$ = kehtoAccount$(context);
   const { eventStore, pool, timeout, fallbackRelays, relaySelection } = context;
 
-  return createIdentityService(
-    createIdentityOptions({
-      eventStore,
-      pool,
-      account$,
-      timeout,
-      fallbackRelays,
-      relaySelection,
-      ...options,
-    }),
-  );
+  const identityOptions = createIdentityOptions({
+    eventStore,
+    pool,
+    account$,
+    timeout,
+    fallbackRelays,
+    relaySelection,
+    ...options,
+  });
+  const identity = createIdentityService(identityOptions);
+
+  return {
+    ...identity,
+    onUnregistered: () => {
+      identity.onUnregistered?.();
+      identityOptions.dispose();
+    },
+  };
 }
 
 /** Creates an applesauce-backed Kehto count service */

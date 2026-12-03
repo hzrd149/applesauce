@@ -7,7 +7,7 @@ import type { KehtoRelaySelectionOptions } from "../types.js";
 import { castUser, type Profile, type User } from "applesauce-common/casts";
 import { getZapAmount, getZapRequest, getZapSender } from "applesauce-common/helpers";
 import { kinds } from "applesauce-core/helpers";
-import { firstValueFrom, type Observable } from "rxjs";
+import { distinctUntilChanged, firstValueFrom, map, skip, type Observable, type Subscription } from "rxjs";
 import { kehtoAccount$ } from "../foundation/account.js";
 import { queryThroughStore } from "../foundation/pool.js";
 import { getStoredInboxes, relaySelection$, selectReadRelays } from "../foundation/relays.js";
@@ -59,9 +59,53 @@ export function toNapProfile(profile: Profile) {
   return { name, displayName: profile.displayName, about, picture, banner, nip05, lud16, website };
 }
 
+/** Identity service options that track the active account until disposed */
+export interface KehtoIdentityServiceOptions extends IdentityServiceOptions {
+  /** Stops tracking the active account, which resumes on the next signer read */
+  dispose(): void;
+}
+
 /** Creates {@link IdentityServiceOptions} that answer identity reads from the event store and its loaders */
-export function createIdentityOptions(config: KehtoIdentityOptions): IdentityServiceOptions {
+export function createIdentityOptions(config: KehtoIdentityOptions): KehtoIdentityServiceOptions {
   const { eventStore } = config;
+  const account$ = kehtoAccount$(config);
+
+  function createAccountSigner() {
+    return {
+      getPublicKey: async () => (await firstValueFrom(account$))?.pubkey ?? "",
+      getRelays: async () => {
+        const account = await firstValueFrom(account$);
+        const signer = createKehtoSigner(account?.signer, config);
+        return signer?.getRelays ? signer.getRelays() : {};
+      },
+    };
+  }
+
+  // Kehto drops a reply when getSigner() returns a different object than when the request started,
+  // so keep one signer object per active account and replace it only when the account changes.
+  let accountSigner = createAccountSigner();
+  let accountSubscription: Subscription | undefined;
+
+  function getSigner() {
+    accountSubscription ??= account$
+      .pipe(
+        map((account) => account?.pubkey),
+        distinctUntilChanged(),
+        // The first value resolves the account the current signer object already represents
+        skip(1),
+      )
+      .subscribe(() => {
+        accountSigner = createAccountSigner();
+      });
+
+    return accountSigner;
+  }
+
+  function dispose() {
+    accountSubscription?.unsubscribe();
+    accountSubscription = undefined;
+  }
+
   function readUser<T>(pubkey: string, select: (user: User) => Observable<T | undefined>, fallback: T) {
     const user = castUser(pubkey, eventStore);
     return settle(select(user), fallback, config.timeout ?? 4000);
@@ -73,14 +117,8 @@ export function createIdentityOptions(config: KehtoIdentityOptions): IdentitySer
   }
 
   return {
-    getSigner: () => ({
-      getPublicKey: async () => (await firstValueFrom(kehtoAccount$(config)))?.pubkey ?? "",
-      getRelays: async () => {
-        const account = await firstValueFrom(kehtoAccount$(config));
-        const signer = createKehtoSigner(account?.signer, config);
-        return signer?.getRelays ? signer.getRelays() : {};
-      },
-    }),
+    getSigner,
+    dispose,
     getProfile: async (pubkey) => {
       const profile = await readUser(pubkey, (user) => user.profile$, undefined);
       return profile ? toNapProfile(profile) : null;
@@ -103,7 +141,7 @@ export function createIdentityOptions(config: KehtoIdentityOptions): IdentitySer
       const filters = [{ kinds: [kinds.Zap], "#p": [pubkey] }];
       // Zap receipts are sent to the recipient's inboxes
       const inboxes = getStoredInboxes(eventStore, pubkey);
-      const account = await firstValueFrom(kehtoAccount$(config));
+      const account = await firstValueFrom(account$);
       const fallbackRelays = await firstValueFrom(configured$(config.fallbackRelays, []));
       const selection = await firstValueFrom(relaySelection$(config.pool, config.relaySelection));
       const relays = inboxes.length
