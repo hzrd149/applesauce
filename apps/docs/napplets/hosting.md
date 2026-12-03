@@ -234,7 +234,7 @@ Napplet relay hints need both `permissions` and `allowRelayHints: true`. Hints a
 
 #### Resource and Blossom approvals
 
-Every resource fetch checks `resource.bytes` for its exact URL, then `resource.network` for each server origin contacted. A `blossom:` fetch tries the napplet's `xs` hints, then the user's Blossom servers, then `fallbackBlossomServers`, checking each new origin and skipping refused ones.
+Every resource fetch checks `resource.bytes` for its exact URL, then `resource.network` for each server origin contacted. A `blossom:` fetch tries the napplet's `xs` hints, then the user's Blossom servers, then `fallbackBlossomServers`, checking each new origin and skipping refused ones. Napplets choose the `xs` hints, so only the first 10 distinct servers are tried; set `maxServerHints` on `createKehtoResourceService` to change the cap.
 
 - Allow `resource.bytes` by rule. Its grants only match the same URL, so asking prompts once per image.
 - Allow `resource.network` unless the host must hide the user's IP from servers; a session grant then covers each origin once.

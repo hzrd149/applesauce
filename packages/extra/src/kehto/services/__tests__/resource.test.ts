@@ -106,6 +106,27 @@ describe("list privacy and resource integrity", () => {
 });
 
 describe("list privacy and resource integrity", () => {
+  it("limits napplet server hints before trying other servers", async () => {
+    const hash = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+    const fetcher = vi.fn(async (url: URL) =>
+      url.hostname === "fallback.example" ? new Response("hello") : new Response(null, { status: 404 }),
+    );
+    const resource = createResourceOptions({
+      eventStore: store,
+      fallbackServers: ["https://fallback.example/"],
+      maxServerHints: 2,
+      fetch: fetcher,
+    });
+
+    await resource.fetch!(`blossom:${hash}?xs=a.example&xs=a.example&xs=b.example&xs=c.example`, {
+      signal: new AbortController().signal,
+    });
+
+    expect(fetcher.mock.calls.map(([url]) => url.hostname)).toEqual(["a.example", "b.example", "fallback.example"]);
+  });
+});
+
+describe("list privacy and resource integrity", () => {
   it("tries another Blossom server after a hash mismatch without Web Crypto", async () => {
     vi.stubGlobal("crypto", undefined);
     onTestFinished(() => vi.unstubAllGlobals());

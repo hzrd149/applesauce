@@ -26,6 +26,8 @@ export interface KehtoResourceOptions {
   protocols?: Record<string, NonNullable<ResourceServiceOptions["fetch"]>>;
   /** Blossom servers tried after the hints and the user's servers */
   fallbackServers?: string[] | Observable<string[]>;
+  /** The most `xs` server hints a napplet may add to one Blossom fetch (default 10) */
+  maxServerHints?: number;
   /** The largest resource napplets may load, in bytes (default 10MB) */
   maxBytes?: number;
   /** The fetch implementation, which must honor redirect rejection; server hosts should enforce DNS-aware destination checks */
@@ -57,6 +59,7 @@ function parseServerHints(hints: readonly string[]) {
 export function createResourceOptions(options: KehtoResourceOptions): ResourceServiceOptions {
   const { eventStore } = options;
   const maxBytes = options.maxBytes ?? 10 * 1024 * 1024;
+  const maxServerHints = options.maxServerHints ?? 10;
   const fetcher = options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init));
 
   async function fetchServer(url: URL, init: ResourceFetchInit) {
@@ -112,7 +115,8 @@ export function createResourceOptions(options: KehtoResourceOptions): ResourceSe
     if (!hash) throw new ResourceServiceError("invalid-request", "invalid Blossom hash");
 
     async function* serverCandidates() {
-      yield* mergeBlossomServers(parseServerHints(url.searchParams.getAll("xs")));
+      // Napplets choose these servers, so cap how many origins one fetch can contact or prompt for
+      yield* mergeBlossomServers(parseServerHints(url.searchParams.getAll("xs"))).slice(0, maxServerHints);
 
       const pubkey = await firstValueFrom(configured$(options.pubkey, undefined));
       const user = pubkey ? castUser(pubkey, eventStore) : undefined;
