@@ -13,9 +13,9 @@
     "@contextvm/mcp-sdk": "1.30.0",
     "@contextvm/sdk": "0.14.3",
     "@hookform/resolvers": "^7.0.3",
-    "@kehto/nip": "^0.8.0",
-    "@kehto/services": "^0.32.1",
-    "@kehto/shell": "^0.34.0",
+    "@kehto/nip": "^0.8.1",
+    "@kehto/services": "^0.36.0",
+    "@kehto/shell": "^0.36.0",
     "@libs/qrcode": "jsr:^3.1.0",
     "@noble/ciphers": "^2.4.0",
     "@noble/hashes": "^2.4.0",
@@ -80,7 +80,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@napplet/core": "^0.41.0",
+    "@napplet/core": "^0.45.0",
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
     "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "^4.3.5",

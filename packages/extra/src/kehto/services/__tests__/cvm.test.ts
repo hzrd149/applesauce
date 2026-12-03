@@ -254,7 +254,9 @@ describe("CVM", () => {
     });
     first.mockClear();
 
-    service.handleMessage("one", { ...request, id: "pending-request" }, first);
+    // MCP forbids reusing a request id within a session.
+    const pendingMessage = { ...request.message, id: "pending-id" };
+    service.handleMessage("one", { ...request, id: "pending-request", message: pendingMessage }, first);
     await vi.advanceTimersByTimeAsync(0);
     const pendingRequest = readRequest(pool.publish.mock.calls[2][1] as NostrEvent);
 
@@ -264,7 +266,7 @@ describe("CVM", () => {
     expect(first).toHaveBeenCalledWith({
       type: "cvm.request.result",
       id: "pending-request",
-      error: "server closed",
+      error: "session closed",
     });
 
     incoming.next({

@@ -275,14 +275,14 @@ importers:
         specifier: ^7.0.3
         version: 7.0.3(ajv@8.20.0)(react-hook-form@7.91.0(@types/react@19.3.3)(react@19.3.1))(zod@4.6.7)
       '@kehto/nip':
-        specifier: ^0.8.0
-        version: 0.8.0(nostr-tools@2.26.0(nostr-wasm@0.1.0)(typescript@7.0.2))
+        specifier: ^0.8.1
+        version: 0.8.1(nostr-tools@2.26.0(nostr-wasm@0.1.0)(typescript@7.0.2))
       '@kehto/services':
-        specifier: ^0.32.1
-        version: 0.32.1(@napplet/core@0.41.0)(@napplet/nap@0.40.0(nostr-wasm@0.1.0)(typescript@7.0.2))(nostr-tools@2.26.0(nostr-wasm@0.1.0)(typescript@7.0.2))
+        specifier: ^0.36.0
+        version: 0.36.0(@napplet/core@0.45.0)(@napplet/nap@0.45.0(nostr-wasm@0.1.0)(typescript@7.0.2))(nostr-tools@2.26.0(nostr-wasm@0.1.0)(typescript@7.0.2))
       '@kehto/shell':
-        specifier: ^0.34.0
-        version: 0.34.0(@napplet/core@0.41.0)(@napplet/nap@0.40.0(nostr-wasm@0.1.0)(typescript@7.0.2))(nostr-tools@2.26.0(nostr-wasm@0.1.0)(typescript@7.0.2))
+        specifier: ^0.36.0
+        version: 0.36.0(@napplet/core@0.45.0)(@napplet/nap@0.45.0(nostr-wasm@0.1.0)(typescript@7.0.2))(nostr-tools@2.26.0(nostr-wasm@0.1.0)(typescript@7.0.2))
       '@libs/qrcode':
         specifier: jsr:^3.1.0
         version: '@jsr/libs__qrcode@3.1.0'
@@ -471,8 +471,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@napplet/core':
-        specifier: ^0.41.0
-        version: 0.41.0
+        specifier: ^0.45.0
+        version: 0.45.0
       '@sveltejs/vite-plugin-svelte':
         specifier: ^7.3.2
         version: 7.3.2(svelte@5.59.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
@@ -726,17 +726,17 @@ importers:
         specifier: ^2.2.0
         version: 2.2.0(rxjs@7.8.2)(typescript@7.0.2)
       '@kehto/nip':
-        specifier: ^0.8.0
-        version: 0.8.0(nostr-tools@2.26.0(nostr-wasm@0.1.0)(typescript@7.0.2))
+        specifier: ^0.8.1
+        version: 0.8.1(nostr-tools@2.26.0(nostr-wasm@0.1.0)(typescript@7.0.2))
       '@kehto/runtime':
-        specifier: ^0.30.0
-        version: 0.30.0(@napplet/core@0.41.0)(@napplet/nap@0.40.0(nostr-wasm@0.1.0)(typescript@7.0.2))
+        specifier: ^0.31.1
+        version: 0.31.1(@napplet/core@0.45.0)(@napplet/nap@0.45.0(nostr-wasm@0.1.0)(typescript@7.0.2))
       '@kehto/services':
-        specifier: ^0.32.1
-        version: 0.32.1(@napplet/core@0.41.0)(@napplet/nap@0.40.0(nostr-wasm@0.1.0)(typescript@7.0.2))(nostr-tools@2.26.0(nostr-wasm@0.1.0)(typescript@7.0.2))
+        specifier: ^0.36.0
+        version: 0.36.0(@napplet/core@0.45.0)(@napplet/nap@0.45.0(nostr-wasm@0.1.0)(typescript@7.0.2))(nostr-tools@2.26.0(nostr-wasm@0.1.0)(typescript@7.0.2))
       '@kehto/shell':
-        specifier: ^0.34.0
-        version: 0.34.0(@napplet/core@0.41.0)(@napplet/nap@0.40.0(nostr-wasm@0.1.0)(typescript@7.0.2))(nostr-tools@2.26.0(nostr-wasm@0.1.0)(typescript@7.0.2))
+        specifier: ^0.36.0
+        version: 0.36.0(@napplet/core@0.45.0)(@napplet/nap@0.45.0(nostr-wasm@0.1.0)(typescript@7.0.2))(nostr-tools@2.26.0(nostr-wasm@0.1.0)(typescript@7.0.2))
       localforage:
         specifier: ^1.10.0
         version: 1.10.0
@@ -1728,43 +1728,43 @@ packages:
   '@jsr/libs__qrcode@3.1.0':
     resolution: {integrity: sha512-k41pBxqUhwQnGxxW9VtQ/nDzQkJQaxpb1sDFhh9bwZlvParTu7CjsLLyfJMcKNzgrx/v5exiFIzZhtYxuAfaKg==, tarball: https://npm.jsr.io/~/11/@jsr/libs__qrcode/3.1.0.tgz}
 
-  '@kehto/acl@0.20.5':
-    resolution: {integrity: sha512-gzdSvqQVQnblPVvhj5tYfPxQRwmRsdrOLnpmGudEhAIXG2XrVOQ6Z/V5KX8n41akzUjOpkxjgEGIkVPoQ9DIOQ==}
+  '@kehto/acl@0.20.7':
+    resolution: {integrity: sha512-ZTSjZu8eQpcjqLT/6mm44yBF6MyMMfDmUyVwDMX1bSbLBxlN+hXUK935YMZvWLS688CivYUEmB4EC6K9EKBG3w==}
     peerDependencies:
-      '@napplet/core': '>=0.32.0 <0.42.0'
-      '@napplet/nap': '>=0.32.0 <0.41.0'
+      '@napplet/core': '>=0.32.0 <0.46.0'
+      '@napplet/nap': '>=0.32.0 <0.46.0'
 
-  '@kehto/firewall@0.9.0':
-    resolution: {integrity: sha512-l+KpQRM5rgJwgmDD5xfby35oWGWh1Qpee2JW7EOB7w5Cm/k7y6XrcTfNLkQQwXvuWTxzvdTC+HRNJDbZoU0GIg==}
+  '@kehto/firewall@0.11.0':
+    resolution: {integrity: sha512-W2dFNJ1VEm6dqUBXwGlHsyovjfhjYyvW3fpEj+u0thAushO7JKPx2UTsUKZV6oETgYKY658cHx7jj4qnBVm8pw==}
     peerDependencies:
-      '@napplet/core': '>=0.32.0 <0.42.0'
+      '@napplet/core': '>=0.32.0 <0.46.0'
 
-  '@kehto/nip@0.8.0':
-    resolution: {integrity: sha512-vmVTU4ey4zt04qiZcTMMiN6TKhttAFm9tYy4qy4nzNraCXi1mZqLznIZGbhiYwGA7TVWRCO9pIsUyv/umb+yuA==}
+  '@kehto/nip@0.8.1':
+    resolution: {integrity: sha512-VThd0Hs9irU7GpxLcZzShL5GWwpp2FXL8ptAULSk54x1H2mdVxtnVbtfNCd43NaL65dOiHm+dvB8MSEuVW2oFQ==}
     peerDependencies:
       nostr-tools: '>=2.23.3 <=2.x'
 
-  '@kehto/runtime@0.30.0':
-    resolution: {integrity: sha512-P+6xVXaDFYp/YXEVEOyLhj12I6Z5LbWYmpDTt8qatFqO4OgLes5onQ7/BQbtVQjnDEyktwU+GEcJOC3+QcGjiA==}
+  '@kehto/runtime@0.31.1':
+    resolution: {integrity: sha512-zgv6Uwf3VodX2XFbQQQdWKoMUKWMeJyu+ZAn16c+HBSYeRMJJ56v0Ua9NGAzvDqiez0tiBwONR8JsvvhReLwMg==}
     peerDependencies:
-      '@napplet/core': '>=0.32.0 <0.42.0'
-      '@napplet/nap': '>=0.32.0 <0.41.0'
+      '@napplet/core': '>=0.32.0 <0.46.0'
+      '@napplet/nap': '>=0.32.0 <0.46.0'
 
-  '@kehto/services@0.32.1':
-    resolution: {integrity: sha512-yKeLk7UfEzrKDGe/CTgmpcrotZUILH0GBzKg8n6V9GpNzUY6Ov+QJYE+WzfPCIWYQN4k+GEwMgGziwJgpMWb0A==}
+  '@kehto/services@0.36.0':
+    resolution: {integrity: sha512-VuSEcNBFGDNzly3gthMbgKX2idEkhc9UGUegRywUo0z40iusId4fcQOZueW9Tgdv5LPqlhRvoQtL+w//PLeTWw==}
     peerDependencies:
-      '@napplet/core': '>=0.41.0 <0.42.0'
-      '@napplet/nap': '>=0.37.0 <0.41.0'
+      '@napplet/core': '>=0.42.0 <0.46.0'
+      '@napplet/nap': '>=0.37.0 <0.46.0'
       nostr-tools: '>=2.23.3 <=2.x'
     peerDependenciesMeta:
       nostr-tools:
         optional: true
 
-  '@kehto/shell@0.34.0':
-    resolution: {integrity: sha512-+U/p0oWJbVFLTGeNxg0BbxSsIOry8aL0hTVS642tTznsdHUoOic7v067mPuczq6p+ISzRilrrWazFGq77iD9Nw==}
+  '@kehto/shell@0.36.0':
+    resolution: {integrity: sha512-4PsrKHH7F/wMBtTfd7+0YrFKSMQ+VNehoBWPz0OFAxlJdYH9WhWPPZVQAgWJb2vrqxTGOAXUqwFZQoZUghiicQ==}
     peerDependencies:
-      '@napplet/core': '>=0.32.0 <0.42.0'
-      '@napplet/nap': '>=0.32.0 <0.41.0'
+      '@napplet/core': '>=0.32.0 <0.46.0'
+      '@napplet/nap': '>=0.32.0 <0.46.0'
       nostr-tools: '>=2.23.3 <=2.x'
 
   '@kurkle/color@0.3.4':
@@ -1871,11 +1871,11 @@ packages:
   '@napi-rs/wasm-runtime@1.0.7':
     resolution: {integrity: sha512-SeDnOO0Tk7Okiq6DbXmmBODgOAb9dp9gjlphokTUxmt8U3liIP1ZsozBahH69j/RJv+Rfs6IwUKHTgQYJ/HBAw==}
 
-  '@napplet/core@0.41.0':
-    resolution: {integrity: sha512-O6R+CW/+gv364b93tgEM+Tv7BE0mPVBehSVn1NcdrHZOUENT7AiG+9Yv4E2JP0ZLiAk3EuQiaMx+QM0lNvjmsQ==}
+  '@napplet/core@0.45.0':
+    resolution: {integrity: sha512-jcjxr2RpSId5yHWDMjUJlUDMoBrPGA6m2y/SSoLsSqLSqXXPrGc+Em42hUxFqML77KZ7Vptiw5GA0fQji5ISlg==}
 
-  '@napplet/nap@0.40.0':
-    resolution: {integrity: sha512-YaFvTfSQ1wm1+fq73xgjEwqewvBjRyK7r4loH4cEr/Pf1Ffk2K7v9VGSFmtoirHSHuLykvD9noCnhVvuBrNyeQ==}
+  '@napplet/nap@0.45.0':
+    resolution: {integrity: sha512-5Thcvp8217pEJYLKcOwWljJpfN+iUB8RoBc7nDvBf4w11kF4iKSMFFYZZlxlKXFqU/pY4GNTd/IbDm4YzVfMeQ==}
     peerDependencies:
       json-schema-to-ts: ^3.1.1
     peerDependenciesMeta:
@@ -5620,43 +5620,43 @@ snapshots:
 
   '@jsr/libs__qrcode@3.1.0': {}
 
-  '@kehto/acl@0.20.5(@napplet/core@0.41.0)(@napplet/nap@0.40.0(nostr-wasm@0.1.0)(typescript@7.0.2))':
+  '@kehto/acl@0.20.7(@napplet/core@0.45.0)(@napplet/nap@0.45.0(nostr-wasm@0.1.0)(typescript@7.0.2))':
     dependencies:
-      '@napplet/core': 0.41.0
-      '@napplet/nap': 0.40.0(nostr-wasm@0.1.0)(typescript@7.0.2)
+      '@napplet/core': 0.45.0
+      '@napplet/nap': 0.45.0(nostr-wasm@0.1.0)(typescript@7.0.2)
 
-  '@kehto/firewall@0.9.0(@napplet/core@0.41.0)':
+  '@kehto/firewall@0.11.0(@napplet/core@0.45.0)':
     dependencies:
-      '@napplet/core': 0.41.0
+      '@napplet/core': 0.45.0
 
-  '@kehto/nip@0.8.0(nostr-tools@2.26.0(nostr-wasm@0.1.0)(typescript@7.0.2))':
+  '@kehto/nip@0.8.1(nostr-tools@2.26.0(nostr-wasm@0.1.0)(typescript@7.0.2))':
     dependencies:
       '@noble/hashes': 2.4.0
       nostr-tools: 2.26.0(nostr-wasm@0.1.0)(typescript@7.0.2)
 
-  '@kehto/runtime@0.30.0(@napplet/core@0.41.0)(@napplet/nap@0.40.0(nostr-wasm@0.1.0)(typescript@7.0.2))':
+  '@kehto/runtime@0.31.1(@napplet/core@0.45.0)(@napplet/nap@0.45.0(nostr-wasm@0.1.0)(typescript@7.0.2))':
     dependencies:
-      '@kehto/acl': 0.20.5(@napplet/core@0.41.0)(@napplet/nap@0.40.0(nostr-wasm@0.1.0)(typescript@7.0.2))
-      '@kehto/firewall': 0.9.0(@napplet/core@0.41.0)
-      '@napplet/core': 0.41.0
-      '@napplet/nap': 0.40.0(nostr-wasm@0.1.0)(typescript@7.0.2)
+      '@kehto/acl': 0.20.7(@napplet/core@0.45.0)(@napplet/nap@0.45.0(nostr-wasm@0.1.0)(typescript@7.0.2))
+      '@kehto/firewall': 0.11.0(@napplet/core@0.45.0)
+      '@napplet/core': 0.45.0
+      '@napplet/nap': 0.45.0(nostr-wasm@0.1.0)(typescript@7.0.2)
       '@noble/curves': 2.4.0
       '@noble/hashes': 2.4.0
 
-  '@kehto/services@0.32.1(@napplet/core@0.41.0)(@napplet/nap@0.40.0(nostr-wasm@0.1.0)(typescript@7.0.2))(nostr-tools@2.26.0(nostr-wasm@0.1.0)(typescript@7.0.2))':
+  '@kehto/services@0.36.0(@napplet/core@0.45.0)(@napplet/nap@0.45.0(nostr-wasm@0.1.0)(typescript@7.0.2))(nostr-tools@2.26.0(nostr-wasm@0.1.0)(typescript@7.0.2))':
     dependencies:
-      '@kehto/runtime': 0.30.0(@napplet/core@0.41.0)(@napplet/nap@0.40.0(nostr-wasm@0.1.0)(typescript@7.0.2))
-      '@napplet/core': 0.41.0
-      '@napplet/nap': 0.40.0(nostr-wasm@0.1.0)(typescript@7.0.2)
+      '@kehto/runtime': 0.31.1(@napplet/core@0.45.0)(@napplet/nap@0.45.0(nostr-wasm@0.1.0)(typescript@7.0.2))
+      '@napplet/core': 0.45.0
+      '@napplet/nap': 0.45.0(nostr-wasm@0.1.0)(typescript@7.0.2)
     optionalDependencies:
       nostr-tools: 2.26.0(nostr-wasm@0.1.0)(typescript@7.0.2)
 
-  '@kehto/shell@0.34.0(@napplet/core@0.41.0)(@napplet/nap@0.40.0(nostr-wasm@0.1.0)(typescript@7.0.2))(nostr-tools@2.26.0(nostr-wasm@0.1.0)(typescript@7.0.2))':
+  '@kehto/shell@0.36.0(@napplet/core@0.45.0)(@napplet/nap@0.45.0(nostr-wasm@0.1.0)(typescript@7.0.2))(nostr-tools@2.26.0(nostr-wasm@0.1.0)(typescript@7.0.2))':
     dependencies:
-      '@kehto/acl': 0.20.5(@napplet/core@0.41.0)(@napplet/nap@0.40.0(nostr-wasm@0.1.0)(typescript@7.0.2))
-      '@kehto/runtime': 0.30.0(@napplet/core@0.41.0)(@napplet/nap@0.40.0(nostr-wasm@0.1.0)(typescript@7.0.2))
-      '@napplet/core': 0.41.0
-      '@napplet/nap': 0.40.0(nostr-wasm@0.1.0)(typescript@7.0.2)
+      '@kehto/acl': 0.20.7(@napplet/core@0.45.0)(@napplet/nap@0.45.0(nostr-wasm@0.1.0)(typescript@7.0.2))
+      '@kehto/runtime': 0.31.1(@napplet/core@0.45.0)(@napplet/nap@0.45.0(nostr-wasm@0.1.0)(typescript@7.0.2))
+      '@napplet/core': 0.45.0
+      '@napplet/nap': 0.45.0(nostr-wasm@0.1.0)(typescript@7.0.2)
       nostr-tools: 2.26.0(nostr-wasm@0.1.0)(typescript@7.0.2)
 
   '@kurkle/color@0.3.4': {}
@@ -5780,11 +5780,11 @@ snapshots:
       '@emnapi/runtime': 1.8.1
       '@tybys/wasm-util': 0.10.4
 
-  '@napplet/core@0.41.0': {}
+  '@napplet/core@0.45.0': {}
 
-  '@napplet/nap@0.40.0(nostr-wasm@0.1.0)(typescript@7.0.2)':
+  '@napplet/nap@0.45.0(nostr-wasm@0.1.0)(typescript@7.0.2)':
     dependencies:
-      '@napplet/core': 0.41.0
+      '@napplet/core': 0.45.0
       nostr-tools: 2.26.0(nostr-wasm@0.1.0)(typescript@7.0.2)
     transitivePeerDependencies:
       - nostr-wasm

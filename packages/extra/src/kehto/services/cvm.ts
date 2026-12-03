@@ -1,5 +1,11 @@
 import type { ServiceHandler } from "@kehto/runtime";
-import { createCvmService, type CvmService, type CvmServiceOptions, type CvmTransport } from "@kehto/services";
+import {
+  createCvmService,
+  type CvmRequestMessage,
+  type CvmService,
+  type CvmServiceOptions,
+  type CvmTransport,
+} from "@kehto/services";
 import { createNostrCvmTransport, type NostrCvmTransportOptions } from "@kehto/services/cvm-nostr-transport";
 import type { Filter } from "applesauce-core/helpers";
 import { Subscription } from "rxjs";
@@ -89,6 +95,16 @@ export function createCvmOptions(
   return { transport: createCvmTransport(context, options) };
 }
 
+// Kehto's service gives each request its own deadline, so apply the configured default where the napplet sets none.
+function withDefaultTimeout<T extends { type: string }>(message: T, timeoutMs: number | undefined): T {
+  if (timeoutMs === undefined || message.type !== "cvm.request") return message;
+
+  const request = message as unknown as CvmRequestMessage;
+  if (request.options?.timeoutMs !== undefined) return message;
+
+  return { ...message, options: { ...request.options, timeoutMs } };
+}
+
 /** Creates a ContextVM service with isolated window sessions and shell-owned ephemeral keys */
 export function createKehtoCvmService(context: KehtoPoolContext, options: KehtoCvmOptions = {}): KehtoCvmService {
   const windows = new Map<string, CvmService>();
@@ -121,7 +137,8 @@ export function createKehtoCvmService(context: KehtoPoolContext, options: KehtoC
       }
 
       const currentWindow = window;
-      window.handleMessage(windowId, message, (reply) => {
+      const windowMessage = withDefaultTimeout(message, options.timeoutMs);
+      window.handleMessage(windowId, windowMessage, (reply) => {
         if (windows.get(windowId) === currentWindow) send(reply);
       });
     },
