@@ -2,6 +2,7 @@ import type { RelayPoolLike } from "@kehto/shell";
 import type { Filter, NostrEvent } from "applesauce-core/helpers";
 import { concatMap, filter, firstValueFrom, Observable, of } from "rxjs";
 import type { EventStore } from "applesauce-core";
+import { mapEventsToStore } from "applesauce-core/observable";
 import type { RelayPool } from "applesauce-relay";
 
 /** Store and transport dependencies for napplet relay traffic */
@@ -92,8 +93,12 @@ export function createKehtoRelayPool(
       subscribeThroughStore(context, relays, filters).pipe(
         concatMap((item) => (item === "EOSE" ? of(item) : decrypt(item))),
       ),
+    // Relay events cross the trust boundary in the store, so napplets only see verified, deduplicated instances.
     request: (relays, filters: Filter[]) =>
-      context.pool.request(relays, filters).pipe(concatMap((event) => decrypt(event))),
+      context.pool.request(relays, filters).pipe(
+        mapEventsToStore(context.eventStore),
+        concatMap((event) => decrypt(event)),
+      ),
     publish: async (relays, event: NostrEvent) => {
       await publishThroughStore(context, relays, event);
     },

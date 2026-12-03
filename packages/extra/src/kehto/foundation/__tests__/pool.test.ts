@@ -4,7 +4,7 @@ import type { RelayPool } from "applesauce-relay";
 import { PrivateKeySigner } from "applesauce-signers";
 import { Subject } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { publishThroughStore, subscribeThroughStore } from "../pool.js";
+import { createKehtoRelayPool, publishThroughStore, subscribeThroughStore } from "../pool.js";
 
 const alice = new PrivateKeySigner(new Uint8Array(32).fill(1));
 
@@ -62,6 +62,34 @@ describe("subscribeThroughStore", () => {
     expect(items).toEqual(["EOSE"]);
     sub.unsubscribe();
     vi.useRealTimers();
+  });
+});
+
+describe("createKehtoRelayPool", () => {
+  const note = (content: string): NostrEvent =>
+    finalizeEvent({ kind: 1, created_at: unixNow(), content, tags: [] }, alice.key);
+
+  it("adds requested relay events to the store and drops events the store rejects", () => {
+    const valid = note("valid");
+    const forged = { ...note("forged"), sig: "00".repeat(64) };
+    const verifyingStore = new EventStore({ verifyEvent: (event) => event.id !== forged.id });
+    const request$ = new Subject<NostrEvent>();
+    pool.request.mockReturnValue(request$);
+
+    const relayPool = createKehtoRelayPool({ eventStore: verifyingStore, pool: pool as unknown as RelayPool });
+    const received: unknown[] = [];
+    relayPool.request(["wss://a/"], [{ kinds: [1] }]).subscribe({
+      next: (event) => received.push(event),
+      complete: () => {},
+      error: () => {},
+    });
+
+    request$.next(valid);
+    request$.next(forged);
+    request$.next(valid);
+
+    expect(received).toEqual([verifyingStore.getEvent(valid.id)]);
+    expect(verifyingStore.hasEvent(forged.id)).toBe(false);
   });
 });
 
