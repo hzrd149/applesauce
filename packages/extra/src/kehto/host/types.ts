@@ -8,7 +8,10 @@ import type { KehtoShellOverrides } from "./adapter.js";
 export interface KehtoHostOptions {
   /** The complete service registry, with no services included when omitted */
   services?: ServiceRegistry;
-  /** Partial shell hooks that extend the applesauce defaults */
+  /**
+   * Partial shell hooks that extend the applesauce defaults, including `permissions` for Kehto's approval prompts
+   * @note With `permissions` set, the DM service refuses every request until Kehto plans DM relays per recipient
+   */
   shell?: KehtoShellOverrides;
   /** The application-owned verified artifact cache */
   cache?: NappletArtifactCache;

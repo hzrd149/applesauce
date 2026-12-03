@@ -60,7 +60,16 @@ export function createNappletInstance(resolved: ResolvedNapplet, source: "cache"
 
   function registerFrame() {
     sourceWindow = iframe!.contentWindow!;
-    originRegistry.register(sourceWindow, windowId, { dTag: resolved.dTag, aggregateHash: resolved.aggregateHash });
+    originRegistry.register(sourceWindow, windowId, {
+      dTag: resolved.dTag,
+      aggregateHash: resolved.aggregateHash,
+      // Kehto's permission runtime keys approvals to the verified manifest and artifact
+      permissionPrincipal: {
+        kind: "verified",
+        manifestKey: resolved.manifest.catalogId,
+        artifactHash: resolved.aggregateHash,
+      },
+    });
     originRegistry.setEnvironment(sourceWindow, environment!);
   }
 

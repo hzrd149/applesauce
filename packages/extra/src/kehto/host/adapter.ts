@@ -1,4 +1,4 @@
-import type { ServiceRegistry } from "@kehto/runtime";
+import type { PermissionAdapter, ServiceRegistry } from "@kehto/runtime";
 import type { ShellAdapter } from "@kehto/shell";
 import type { Filter } from "applesauce-core/helpers";
 import { combineLatest, startWith } from "rxjs";
@@ -139,7 +139,32 @@ export function createKehtoShellAdapter(context: KehtoContext, options?: KehtoSh
     }
   }
 
+  if (adapter.permissions) adapter.permissions = withPermissionDefaults(adapter.permissions);
+
   return adapter;
+}
+
+/** Fills the timer and cancellation hooks Kehto approvals need, and allows interface access to registered domains */
+function withPermissionDefaults(permissions: Partial<PermissionAdapter>): PermissionAdapter {
+  const { defaultDecision } = permissions;
+
+  return {
+    now: () => Date.now(),
+    createCancellation: () => {
+      const controller = new AbortController();
+      return { signal: controller.signal, abort: () => controller.abort() };
+    },
+    schedule: (callback, delayMs) => {
+      const timer = setTimeout(callback, delayMs);
+      return () => clearTimeout(timer);
+    },
+    ...permissions,
+    // The host only exposes the domains it registered, so using one is not a separate permission
+    defaultDecision: (request, missing) =>
+      missing.every((requirement) => requirement.category === "interface")
+        ? "allow"
+        : (defaultDecision?.(request, missing) ?? "ask"),
+  };
 }
 
 /** Merges a partial hook group into the adapter's defaults, or replaces a hook function */

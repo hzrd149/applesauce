@@ -4,9 +4,10 @@ import { originRegistry } from "@kehto/shell";
 import { EventStore } from "applesauce-core";
 import { finalizeEvent } from "applesauce-core/helpers";
 import type { RelayPool } from "applesauce-relay";
-import type { ISigner } from "applesauce-signers";
+import { PrivateKeySigner, type ISigner } from "applesauce-signers";
 import { BehaviorSubject, Subject } from "rxjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createKehtoOutboxService } from "../../services.js";
 import { createKehtoCvmService } from "../../services/cvm.js";
 import { createKehtoHost, type KehtoHost } from "../index.js";
 
@@ -305,6 +306,58 @@ describe("browser napplet host", () => {
         [expect.objectContaining({ kinds: [11316, 11317] })],
       ),
     );
+  });
+
+  it("publishes with relay hints when the shell has permissions", async () => {
+    const eventStore = new EventStore();
+    const pool = {
+      req: vi.fn(() => new Subject()),
+      publish: vi.fn(async (relays: string[]) => relays.map((from) => ({ from, ok: true }))),
+      close: vi.fn(),
+    };
+    const context = {
+      eventStore,
+      pool: pool as unknown as RelayPool,
+      signer: new PrivateKeySigner(key),
+      fallbackRelays: ["wss://fallback.example.com/"],
+      allowRelayHints: true,
+      approve: () => true,
+      timeout: 10,
+    };
+    const prompt = vi.fn(async () => ({ effect: "allow" as const, lifetime: "once" as const }));
+    const results = service("intent");
+    const host = createKehtoHost(context, {
+      services: { outbox: createKehtoOutboxService(context), intent: results },
+      shell: { permissions: { prompt } },
+    });
+    host.bridge.runtime.aclState.clear();
+    hosts.push(host);
+    const fixture = await artifact(`<html><body><script>
+      window.napplet.shell.onReady(async () => {
+        const template = { kind: 1, content: "proof", tags: [], created_at: Math.floor(Date.now() / 1000) };
+        const result = await window.napplet.outbox
+          .publish(template, { relays: ["wss://hint.example.com"] })
+          .catch((error) => ({ error: String(error) }));
+        window.napplet.intent.available(JSON.stringify(result)).catch(() => {});
+      });
+    </script></body></html>`);
+
+    const instance = await host.resolve(fixture.event, fixture);
+    instance.mount(frame());
+    await instance.whenReady();
+
+    await vi.waitFor(() => expect(results.handleMessage).toHaveBeenCalled());
+    const [, message] = vi.mocked(results.handleMessage).mock.calls[0];
+    const result = JSON.parse((message as { archetype: string }).archetype);
+    expect(result).not.toHaveProperty("error");
+    expect(pool.publish).toHaveBeenCalledWith(
+      ["wss://fallback.example.com/", "wss://hint.example.com/"],
+      expect.objectContaining({ content: "proof" }),
+    );
+    // One approval names the outbox and both relay origins
+    expect(prompt).toHaveBeenCalledOnce();
+    const scopes = prompt.mock.calls[0][0].missing.map((requirement) => requirement.scope.value);
+    expect(scopes).toEqual(expect.arrayContaining(["wss://fallback.example.com", "wss://hint.example.com"]));
   });
 
   it("routes napplet messages to class-based services", async () => {

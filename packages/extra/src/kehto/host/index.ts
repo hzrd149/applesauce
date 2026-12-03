@@ -10,7 +10,7 @@ import { createKehtoShellAdapter } from "./adapter.js";
 import type { KehtoContext } from "../types.js";
 import { cleanupAll } from "./cleanup.js";
 import { createNappletInstance } from "./instance.js";
-import type { KehtoHost, KehtoHostOptions } from "./types.js";
+import type { KehtoHost, KehtoHostOptions, KehtoNappletInstance } from "./types.js";
 
 export type * from "./types.js";
 
@@ -44,12 +44,43 @@ export function createKehtoHost(context: KehtoContext, options: KehtoHostOptions
         if (destroyed || !controller || instances.get(windowId) !== controller) return;
         if (!port || originRegistry.getPort(windowId) !== port) return;
         if (!bridge.runtime.sessionRegistry.isRegistered(windowId)) return;
-        controller.handleShellReady();
+        if (!bridge.runtime.permissions) return controller.handleShellReady();
+
+        void admit(windowId, controller.instance).then((admitted) => {
+          if (destroyed || instances.get(windowId) !== controller) return;
+          if (!admitted) return controller.instance.destroy();
+          admittedWindows.add(windowId);
+          bridge.releaseDeferred(windowId);
+          controller.handleShellReady();
+        });
       });
     }
 
     onNappletMessage?.(windowId, message);
   };
+
+  // With permissions, Kehto drops domain messages from a session it has not admitted, so hold them until admission
+  const admittedWindows = new Set<string>();
+  const admissions = new Map<string, Promise<boolean>>();
+  const filterNappletMessage = adapter.filterNappletMessage;
+  adapter.filterNappletMessage = (windowId, message) => {
+    if (adapter.permissions && !admittedWindows.has(windowId)) return "defer";
+    return filterNappletMessage?.(windowId, message) ?? "dispatch";
+  };
+
+  /** Admits the domains the host granted at mount, once per window */
+  function admit(windowId: string, instance: KehtoNappletInstance) {
+    let admission = admissions.get(windowId);
+    if (!admission) {
+      const domains = (instance.environment?.capabilities.domains ?? []).filter((domain) => domain !== "shell");
+      admission = bridge.runtime
+        .permissions!.admit(windowId, { available: domains, required: [], optional: domains })
+        .then((result) => result.status === "admitted")
+        .catch(() => false);
+      admissions.set(windowId, admission);
+    }
+    return admission;
+  }
 
   const onNappletRevoked = adapter.onNappletRevoked;
   adapter.onNappletRevoked = (revocation) => {
@@ -138,6 +169,8 @@ export function createKehtoHost(context: KehtoContext, options: KehtoHostOptions
         getRuntimeContext: () => runtimeContext,
         onDestroy: (windowId) => {
           instances.delete(windowId);
+          admissions.delete(windowId);
+          admittedWindows.delete(windowId);
         },
       });
       instances.set(controller.instance.windowId, controller);
