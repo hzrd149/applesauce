@@ -8,6 +8,7 @@ import {
 } from "@kehto/services";
 import { createNostrCvmTransport, type NostrCvmTransportOptions } from "@kehto/services/cvm-nostr-transport";
 import type { Filter } from "applesauce-core/helpers";
+import type { PublishResponse } from "applesauce-relay";
 import { Subscription } from "rxjs";
 import { subscribeThroughStore, type KehtoPoolContext } from "../foundation/pool.js";
 
@@ -44,18 +45,36 @@ export function createCvmTransport(context: KehtoPoolContext, options: KehtoCvmO
     ...options,
     // Never use the active account to sign MCP traffic or expose its keys.
     pool: {
-      subscribe: (relays, filter, callbacks) => {
+      subscribe: (relays, filter, params) => {
         if (subscriptions.closed) throw new Error("CVM transport disposed");
         const subscription = subscribeThroughStore(context, relays, [filter as Filter]).subscribe((item) => {
-          if (item === "EOSE") callbacks.oneose?.();
-          else callbacks.onevent?.(item);
+          if (item === "EOSE") params.oneose?.();
+          else params.onevent?.(item);
         });
         subscriptions.add(subscription);
-        return { close: () => subscription.unsubscribe() };
+
+        const close = () => subscription.unsubscribe();
+        if (params.signal?.aborted) close();
+        else params.signal?.addEventListener("abort", close, { once: true });
+
+        return { close };
       },
-      publish: async (relays, event) => {
+      publish: async (relays, event, publishOptions) => {
         if (subscriptions.closed) throw new Error("CVM transport disposed");
-        const results = await context.pool.publish(relays, event);
+        const signal = publishOptions?.signal;
+        if (signal?.aborted) throw new Error("policy denied");
+
+        // Applesauce publishes cannot be cancelled, so stop waiting once the operation is aborted
+        const results = await new Promise<PublishResponse[]>((resolve, reject) => {
+          const abort = () => reject(new Error("policy denied"));
+          signal?.addEventListener("abort", abort, { once: true });
+
+          context.pool
+            .publish(relays, event)
+            .then(resolve, reject)
+            .finally(() => signal?.removeEventListener("abort", abort));
+        });
+
         if (!results.some((result) => result.ok)) {
           throw new Error(results[0]?.message ?? "No relay accepted the CVM event");
         }
@@ -67,13 +86,13 @@ export function createCvmTransport(context: KehtoPoolContext, options: KehtoCvmO
 
   return {
     ...transport,
-    discover: async (query) => {
+    discover: async (...args) => {
       if (subscriptions.closed) throw new Error("CVM transport disposed");
-      return transport.discover(query);
+      return transport.discover(...args);
     },
-    request: async (server, message, requestOptions) => {
+    request: async (...args) => {
       if (subscriptions.closed) throw new Error("CVM transport disposed");
-      return transport.request(server, message, requestOptions);
+      return transport.request(...args);
     },
     onEvent: (handler) => {
       if (subscriptions.closed) return { close: () => {} };

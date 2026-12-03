@@ -309,6 +309,48 @@ describe("CVM", () => {
     expect(current).toHaveBeenCalledWith({ type: "cvm.discover.result", id: "new", servers: [] });
   });
 
+  it("maps napplet cancellations to the request id the transport sent", async () => {
+    const { pool, service } = create();
+    const send = vi.fn();
+    service.handleMessage("one", request, send);
+    await vi.advanceTimersByTimeAsync(0);
+    const sent = readRequest(pool.publish.mock.calls[0][1] as NostrEvent);
+
+    const cancellation = {
+      jsonrpc: "2.0" as const,
+      method: "notifications/cancelled",
+      params: { requestId: request.message.id },
+    };
+    service.handleMessage("one", { ...request, id: "cancel", message: cancellation }, send);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const published = readRequest(pool.publish.mock.calls[1][1] as NostrEvent);
+    expect(published.message).toMatchObject({
+      method: "notifications/cancelled",
+      params: { requestId: sent.message.id },
+    });
+    expect(send).toHaveBeenCalledWith({ type: "cvm.request.result", id: "cancel" });
+  });
+
+  it("rejects transport operations when their execution signal aborts", async () => {
+    const { context } = create();
+    const transport = createCvmTransport(context, { defaultRelays: relays });
+    transports.push(transport);
+
+    const requestController = new AbortController();
+    const result = transport.request(request.server, request.message, {}, { signal: requestController.signal });
+    const rejected = expect(result).rejects.toThrow("policy denied");
+    requestController.abort();
+    await rejected;
+
+    const discoverController = new AbortController();
+    const discovery = transport.discover(undefined, { signal: discoverController.signal });
+    const discoveryRejected = expect(discovery).rejects.toThrow("policy denied");
+    await vi.advanceTimersByTimeAsync(0);
+    discoverController.abort();
+    await discoveryRejected;
+  });
+
   it("times out unanswered requests", async () => {
     const { service } = create();
     const send = vi.fn();
