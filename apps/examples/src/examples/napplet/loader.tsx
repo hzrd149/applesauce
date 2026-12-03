@@ -85,9 +85,17 @@ const CVM_RELAYS = ["wss://relay.contextvm.org/"];
 
 type Prompt = { label: string; windowId: string; resolve: (ok: boolean) => void };
 const prompts$ = new BehaviorSubject<Prompt[]>([]);
-const ask = (windowId: string, label: string) =>
-  new Promise<boolean>((resolve) => prompts$.next([...prompts$.value, { windowId, label, resolve }]));
+type AbortListener = { addEventListener(type: "abort", listener: () => void, options?: { once?: boolean }): void };
+function ask(windowId: string, label: string, signal?: AbortListener) {
+  return new Promise<boolean>((resolve) => {
+    const prompt = { windowId, label, resolve };
+    prompts$.next([...prompts$.value, prompt]);
+    // Kehto aborts a prompt that timed out or whose napplet closed
+    signal?.addEventListener("abort", () => answer(prompt, false), { once: true });
+  });
+}
 function answer(prompt: Prompt, ok: boolean) {
+  if (!prompts$.value.includes(prompt)) return;
   prompts$.next(prompts$.value.filter((p) => p !== prompt));
   prompt.resolve(ok);
 }
@@ -110,14 +118,42 @@ const paneFor = (windowId: string) => panes$.value.find((p) => p.windowId === wi
 
 // Signing grants are remembered per napplet artifact
 const grants = new Set<string>(JSON.parse(localStorage.getItem("napplet-grants") ?? "[]"));
+const grantKey = (pane: Pane) => `${pane.instance.resolved.manifest.catalogId}:${pane.instance.resolved.aggregateHash}`;
+function grantSigning(pane: Pane) {
+  grants.add(grantKey(pane));
+  localStorage.setItem("napplet-grants", JSON.stringify([...grants]));
+}
 
 async function approve(windowId: string, template: EventTemplate) {
   const pane = paneFor(windowId);
-  const key = pane ? `${pane.instance.resolved.manifest.catalogId}:${pane.instance.resolved.aggregateHash}` : windowId;
-  if (grants.has(key)) return;
+  if (pane && grants.has(grantKey(pane))) return;
   if (!(await ask(windowId, `Sign kind ${template.kind} events`))) throw new Error("User denied");
-  grants.add(key);
-  localStorage.setItem("napplet-grants", JSON.stringify([...grants]));
+  if (pane) grantSigning(pane);
+}
+
+// ---- Kehto permissions: reads and local UI run freely, while these operations ask first
+
+const ASK_OPERATIONS = new Map([
+  ["outbox.publish", "Publish to"],
+  ["common.follow", "Follow on"],
+  ["common.unfollow", "Unfollow on"],
+  ["common.react", "React on"],
+  ["common.report", "Report on"],
+  ["lists.add", "Update list on"],
+  ["lists.remove", "Update list on"],
+  ["upload.upload", "Upload to"],
+  ["link.open", "Open"],
+]);
+
+type Requirement = { category: string; operation: string; scope: { kind: string; value: string } };
+
+/** Labels an approval with its operation and the origins or items it covers */
+function describeApproval(missing: readonly Requirement[]) {
+  const scoped = missing.filter((r) => r.category !== "interface");
+  const network = scoped.filter((r) => r.scope.kind === "origin");
+  const targets = network.length ? network.map((r) => new URL(r.scope.value).host) : scoped.map((r) => r.scope.value);
+  const operation = scoped[0]?.operation ?? "";
+  return `${ASK_OPERATIONS.get(operation) ?? operation} ${[...new Set(targets)].join(", ")}`;
 }
 
 /** Maps the DaisyUI theme variables to a NAP-THEME object */
@@ -139,9 +175,9 @@ const notify = createNotifyService({
   requestPermission: () => true,
 });
 
+// Kehto asks before link.open, so the link only opens after the user allowed it
 const link = createLinkService({
-  open: async ({ windowId, url }) => {
-    if (!(await ask(windowId, `Open ${url.href}`))) return { status: "denied" };
+  open: ({ url }) => {
     window.open(url.href, "_blank", "noopener,noreferrer");
     return { status: "opened" };
   },
@@ -189,6 +225,8 @@ const kehtoContext: KehtoContext = {
   signer: signer$,
   fallbackRelays: FALLBACK_RELAYS,
   fallbackBlossomServers: FALLBACK_BLOSSOM,
+  // Napplets may name extra relays, which the permission prompt shows before they are contacted
+  allowRelayHints: true,
   approve: async ({ windowId, template }) => {
     if (!windowId) return false;
     await approve(windowId, template);
@@ -226,6 +264,27 @@ const cvm = createKehtoCvmService(kehtoContext, { defaultRelays: CVM_RELAYS });
 
 const host = createKehtoHost(kehtoContext, {
   cache: artifactCache,
+  shell: {
+    permissions: {
+      now: () => Date.now(),
+      defaultDecision: (_request, missing) => (missing.some((r) => ASK_OPERATIONS.has(r.operation)) ? "ask" : "allow"),
+      prompt: async ({ request, missing, signal, allowLifetimes }) => {
+        const { principal } = request;
+        const pane = panes$.value.find(
+          (p) =>
+            principal.kind === "verified" &&
+            p.instance.resolved.manifest.catalogId === principal.manifestKey &&
+            p.instance.resolved.aggregateHash === principal.artifactHash,
+        );
+        if (!pane) return { effect: "cancel" };
+        if (!(await ask(pane.windowId, describeApproval(missing), signal))) return { effect: "deny", lifetime: "once" };
+
+        // Allowing a publish covers its signature, so the signer does not ask a second time
+        if (missing.some((r) => ASK_OPERATIONS.has(r.operation) && r.operation !== "link.open")) grantSigning(pane);
+        return { effect: "allow", lifetime: allowLifetimes.includes("session") ? "session" : "once" };
+      },
+    },
+  },
   services: {
     identity: createKehtoIdentityService(kehtoContext),
     outbox: createKehtoOutboxService(kehtoContext),
@@ -378,7 +437,9 @@ function NappletPane({ pane }: { pane: Pane }) {
       </div>
       {prompts.map((p, i) => (
         <div key={i} className="flex items-center gap-2 p-2 border-b border-warning bg-warning/10">
-          <span className="flex-1 truncate">{p.label}</span>
+          <span className="flex-1 truncate" title={p.label}>
+            {p.label}
+          </span>
           <button className="btn btn-sm" onClick={() => answer(p, false)}>
             Deny
           </button>
