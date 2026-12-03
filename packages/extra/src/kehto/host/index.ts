@@ -14,6 +14,9 @@ import type { KehtoHost, KehtoHostOptions } from "./types.js";
 
 export type * from "./types.js";
 
+// Not a valid NIP-5D domain, so it can never collide with a napplet-facing service
+const HOST_CONTEXT_SERVICE = "applesauce:host";
+
 /**
  * Creates a browser host with applesauce services, message routing, and per-instance cleanup
  * @throws if called outside a browser or readyTimeout is not a positive finite number
@@ -25,15 +28,6 @@ export function createKehtoHost(context: KehtoContext, options: KehtoHostOptions
 
   const adapter = createKehtoShellAdapter(context, { services: options.services, overrides: options.shell });
   let runtimeContext: ServiceRuntimeContext | undefined;
-  for (const [name, service] of Object.entries(adapter.services ?? {})) {
-    adapter.services![name] = {
-      ...service,
-      onRegistered(registeredContext) {
-        runtimeContext = registeredContext;
-        service.onRegistered?.(registeredContext);
-      },
-    };
-  }
   const instances = new Map<string, ReturnType<typeof createNappletInstance>>();
   const fetchController = new AbortController();
   let destroyed = false;
@@ -67,6 +61,20 @@ export function createKehtoHost(context: KehtoContext, options: KehtoHostOptions
   };
 
   const bridge = createShellBridge(adapter);
+
+  // Capture the runtime's send and capability checks through a private service. It is not in
+  // adapter.services, so the shell never advertises it, and without messageCapabilities (and with a
+  // name that is not a valid domain) the runtime never routes napplet messages to it.
+  bridge.runtime.registerService(HOST_CONTEXT_SERVICE, {
+    descriptor: { name: HOST_CONTEXT_SERVICE, version: "1.0.0", description: "Applesauce host runtime attachment" },
+    handleMessage: () => {},
+    onRegistered: (registeredContext) => {
+      runtimeContext = registeredContext;
+    },
+    onUnregistered: () => {
+      runtimeContext = undefined;
+    },
+  });
 
   function assertActive() {
     if (destroyed) throw new Error("Kehto host is destroyed");

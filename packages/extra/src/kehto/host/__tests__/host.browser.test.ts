@@ -270,6 +270,39 @@ describe("browser napplet host", () => {
     ).toBe(false);
   });
 
+  it("sends runtime pushes without any user services", async () => {
+    const { host } = createHost();
+    const fixture = await artifact();
+    const instance = await host.resolve(fixture.event, fixture);
+    instance.mount(frame());
+    await instance.whenReady();
+
+    expect(instance.environment?.services).toEqual([]);
+    expect(instance.send({ type: "identity.changed", pubkey: "" })).toBe(true);
+  });
+
+  it("routes napplet messages to class-based services", async () => {
+    class ClassService implements ServiceHandler {
+      descriptor = { name: "intent", version: "1.0.0" };
+      received: string[] = [];
+      handleMessage(_windowId: string, message: { type: string }) {
+        this.received.push(message.type);
+      }
+    }
+    const custom = new ClassService();
+    const { host } = createHost({ services: { intent: custom } });
+    const fixture = await artifact(`<html><body><script>
+      window.napplet.shell.onReady(() => {
+        window.napplet.intent.available("test").catch(() => {});
+      });
+    </script></body></html>`);
+    const instance = await host.resolve(fixture.event, fixture);
+    instance.mount(frame());
+    await instance.whenReady();
+
+    await vi.waitFor(() => expect(custom.received).toEqual(["intent.available"]));
+  });
+
   it("keeps identical request IDs scoped to their source windows", async () => {
     const custom = service("intent");
     const { host } = createHost({ services: { intent: custom } });
