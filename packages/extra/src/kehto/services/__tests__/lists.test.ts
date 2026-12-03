@@ -101,3 +101,65 @@ describe("list privacy and resource integrity", () => {
     });
   });
 });
+
+describe("planned lists", () => {
+  const bookmark = [{ itemType: "hashtag" as const, value: "nostr" }];
+
+  async function planned() {
+    const options = createListsOptions({ ...(await create()), pool: pool as unknown as RelayPool });
+    // The planning snapshot resolves the signer's public key asynchronously
+    await vi.waitFor(() => expect(options.planMutation!({ type: "bookmarks" }, bookmark)).toHaveProperty("relays"));
+    return options;
+  }
+
+  it("plans the exact list and the user's outboxes", async () => {
+    const options = await planned();
+
+    expect(options.planMutation!({ type: "bookmarks" }, bookmark)).toEqual({
+      relays: ["wss://alice.relay.com/"],
+      resource: `${kinds.BookmarkList}:${alice}:`,
+    });
+    expect(options.planMutation!({ type: "follow-sets" }, [])).toMatchObject({
+      ok: false,
+      error: "missing-identifier",
+    });
+  });
+
+  it("loads and publishes planned mutations only through the approved relays", async () => {
+    const options = await planned();
+    const result = await options.add!({ type: "bookmarks" }, bookmark, undefined, {
+      windowId: "w",
+      relays: ["wss://approved.relay.com/"],
+    });
+
+    expect(result).toMatchObject({ ok: true, added: 1 });
+    expect(pool.req).toHaveBeenCalledWith(
+      ["wss://approved.relay.com/"],
+      [{ kinds: [kinds.BookmarkList], authors: [alice] }],
+    );
+    expect(pool.publish).toHaveBeenCalledWith(
+      ["wss://approved.relay.com/"],
+      expect.objectContaining({ kind: kinds.BookmarkList }),
+    );
+  });
+
+  it("refuses a planned mutation whose approval ended during signing", async () => {
+    const controller = new AbortController();
+    const options = createListsOptions({
+      ...(await create({
+        approve: () => {
+          controller.abort();
+          return true;
+        },
+      })),
+    });
+    const result = await options.add!({ type: "bookmarks" }, bookmark, undefined, {
+      windowId: "w",
+      relays: ["wss://approved.relay.com/"],
+      signal: controller.signal,
+    });
+
+    expect(result).toMatchObject({ ok: false, reason: "policy denied" });
+    expect(pool.publish).not.toHaveBeenCalled();
+  });
+});

@@ -143,9 +143,16 @@ export function createKehtoListsService(
   const account$ = kehtoAccount$(context);
   const { eventStore, pool, timeout, fallbackRelays, approve } = context;
 
-  return createListsService(
-    createListsOptions({ eventStore, pool, account$, timeout, fallbackRelays, approve, ...options }),
-  );
+  const listsOptions = createListsOptions({ eventStore, pool, account$, timeout, fallbackRelays, approve, ...options });
+  const lists = createListsService(listsOptions);
+
+  return {
+    ...lists,
+    onUnregistered: () => {
+      lists.onUnregistered?.();
+      listsOptions.dispose();
+    },
+  };
 }
 
 /** Creates an applesauce-backed Kehto resource service */
