@@ -287,9 +287,8 @@ const host = createKehtoHost(kehtoContext, {
   cache: artifactCache,
   shell: {
     permissions: {
-      now: () => Date.now(),
       defaultDecision: (_request, missing) => (missing.some((r) => ASK_OPERATIONS.has(r.operation)) ? "ask" : "allow"),
-      prompt: async ({ request, missing, signal, allowLifetimes }) => {
+      prompt: async ({ request, missing, signal }) => {
         const { principal } = request;
         const pane = panes$.value.find(
           (p) =>
@@ -298,11 +297,13 @@ const host = createKehtoHost(kehtoContext, {
             p.instance.resolved.aggregateHash === principal.artifactHash,
         );
         if (!pane) return { effect: "cancel" };
-        if (!(await ask(pane.windowId, describeApproval(missing), signal))) return { effect: "deny", lifetime: "once" };
+        // Session answers stick, so a refused napplet can't re-prompt until the user gives in
+        if (!(await ask(pane.windowId, describeApproval(missing), signal)))
+          return { effect: "deny", lifetime: "session" };
 
         // Allowing a publish covers its signature, so the signer does not ask a second time
         if (missing.some((r) => ASK_OPERATIONS.has(r.operation) && r.operation !== "link.open")) grantSigning(pane);
-        return { effect: "allow", lifetime: allowLifetimes.includes("session") ? "session" : "once" };
+        return { effect: "allow", lifetime: "session" };
       },
     },
   },
