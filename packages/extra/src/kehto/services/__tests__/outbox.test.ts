@@ -199,3 +199,132 @@ describe("outbox", () => {
     expect((await router.getEvent!(note.id)).result?.event).toBe(note);
   });
 });
+
+describe("planned outbox", () => {
+  const template = { kind: 1, content: "proof", tags: [], created_at: 0 };
+
+  it("publishes to the planned outboxes and allowed relay hints through the store", async () => {
+    const approve = vi.fn(() => true);
+    const router = createOutboxRouter({
+      ...(await create({ approve, allowRelayHints: true })),
+      getWindowId: () => "win-1",
+    });
+    const plan = await router.planPublish({ relays: ["wss://hint.relay.com"] });
+
+    expect(plan).toMatchObject({
+      relays: ["wss://alice.relay.com/", "wss://hint.relay.com/"],
+      requiredRelays: ["wss://alice.relay.com/"],
+      author: alice,
+      windowId: "win-1",
+    });
+
+    const result = await router.publishWithPlan(template, plan, new AbortController().signal);
+    expect(result).toMatchObject({
+      ok: true,
+      relays: { "wss://alice.relay.com/": true, "wss://hint.relay.com/": true },
+    });
+    expect(pool.publish).toHaveBeenCalledWith(
+      ["wss://alice.relay.com/", "wss://hint.relay.com/"],
+      expect.objectContaining({ pubkey: alice }),
+    );
+    expect(approve).toHaveBeenCalledWith(expect.objectContaining({ windowId: "win-1" }));
+    expect(store.hasEvent(result.eventId!)).toBe(true);
+  });
+
+  it("ignores relay hints unless the host allows them", async () => {
+    const router = createOutboxRouter(await create({ approve: () => true }));
+    const plan = await router.planPublish({ relays: ["wss://hint.relay.com/"] });
+
+    expect(plan.relays).toEqual(["wss://alice.relay.com/"]);
+  });
+
+  it("refuses to publish when the approval aborts during signing", async () => {
+    const controller = new AbortController();
+    const router = createOutboxRouter(
+      await create({
+        approve: () => {
+          controller.abort();
+          return true;
+        },
+      }),
+    );
+    const plan = await router.planPublish();
+
+    expect(await router.publishWithPlan(template, plan, controller.signal)).toEqual({
+      ok: false,
+      error: "policy denied",
+    });
+    expect(pool.publish).not.toHaveBeenCalled();
+  });
+
+  it("refuses to publish when the account changes after planning", async () => {
+    const signer$ = new BehaviorSubject<PrivateKeySigner | undefined>(signer);
+    const approve = vi.fn(() => true);
+    const router = createOutboxRouter(await create({ signer: signer$, approve }));
+    const plan = await router.planPublish();
+
+    signer$.next(new PrivateKeySigner(bobKey));
+    expect(await router.publishWithPlan(template, plan)).toEqual({ ok: false, error: "signing identity changed" });
+    expect(approve).not.toHaveBeenCalled();
+    expect(pool.publish).not.toHaveBeenCalled();
+  });
+
+  it("queries only the planned relays and returns events from the store", async () => {
+    const router = createOutboxRouter(await create({ allowRelayHints: true }));
+    const filters = [{ authors: [bob], kinds: [1] }];
+    const plan = await router.planRead(filters, { relays: ["wss://hint.relay.com/"] });
+    expect(plan.relays).toEqual(["wss://bob-out.relay.com/", "wss://hint.relay.com/"]);
+
+    const relayEvents = new Subject<any>();
+    pool.req.mockReturnValueOnce(relayEvents);
+    const pending = router.queryWithPlan(filters, { timeoutMs: 1000 }, plan);
+    const note = finalizeEvent({ kind: 1, created_at: unixNow(), content: "hi", tags: [] }, bobKey);
+    relayEvents.next({ type: "EVENT", from: "wss://hint.relay.com/", event: note });
+    relayEvents.next({ type: "EOSE", from: "wss://hint.relay.com/" });
+    relayEvents.next({ type: "EOSE", from: "wss://bob-out.relay.com/" });
+
+    const result = await pending;
+    expect(pool.req).toHaveBeenCalledWith(["wss://bob-out.relay.com/", "wss://hint.relay.com/"], filters);
+    expect(result.events.map((item) => item.event.id)).toEqual([note.id]);
+    expect(store.hasEvent(note.id)).toBe(true);
+  });
+
+  it("stops a planned query when the approval aborts", async () => {
+    const controller = new AbortController();
+    const router = createOutboxRouter(await create());
+    const plan = { relays: ["wss://bob-out.relay.com/"], source: "nip65" as const };
+    const pending = router.queryWithPlan([{ kinds: [1] }], { timeoutMs: 1000 }, plan, controller.signal);
+
+    controller.abort();
+    expect(await pending).toEqual({ events: [], error: "policy denied" });
+  });
+
+  it("subscribes only to the planned relays without rerouting", async () => {
+    const router = createOutboxRouter(await create());
+    const filters = [{ authors: [bob], kinds: [1] }];
+    const sink = { event: vi.fn(), closed: vi.fn() };
+    const subscription = router.subscribeWithPlan(
+      filters,
+      { relays: ["wss://plan.relay.com/"], source: "policy" },
+      sink,
+    );
+
+    expect(pool.req).toHaveBeenCalledWith(["wss://plan.relay.com/"], filters);
+    store.add(
+      finalizeEvent(
+        {
+          kind: kinds.RelayList,
+          created_at: unixNow() + 1,
+          content: "",
+          tags: [["r", "wss://new.relay.com/", "write"]],
+        },
+        bobKey,
+      ),
+    );
+    const note = event(bobKey, kinds.ShortTextNote, [], "hello");
+
+    expect(pool.req).toHaveBeenCalledTimes(1);
+    expect(sink.event).toHaveBeenCalledWith(expect.objectContaining({ event: note }));
+    subscription.close();
+  });
+});

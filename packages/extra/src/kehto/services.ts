@@ -158,7 +158,8 @@ export function createKehtoOutboxService(context: KehtoContext): ServiceHandler 
   const account$ = kehtoAccount$(context);
   const { eventStore, pool, timeout, fallbackRelays, relaySelection, approve } = context;
 
-  // outbox.publish carries no window id, so remember the sender for the signing approval
+  // Kehto's publish and planPublish carry no window id, so remember the sender for the signing approval.
+  // Both read it synchronously inside handleMessage, and planned publishes keep it in their plan.
   let publishingWindow: string | undefined;
   const outbox = createOutboxService({
     router: createOutboxRouter({

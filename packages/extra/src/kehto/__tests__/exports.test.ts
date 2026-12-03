@@ -53,6 +53,8 @@ describe("exports", () => {
         "getStoredInboxes",
         "getStoredOutboxes",
         "kehtoAccount$",
+        "planOutboxPublish",
+        "planOutboxRead",
         "planOutboxRelays",
         "publishThroughStore",
         "queryThroughStore",

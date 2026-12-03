@@ -147,7 +147,7 @@ export function createIdentityOptions(config: KehtoIdentityOptions): KehtoIdenti
       const relays = inboxes.length
         ? inboxes
         : selectReadRelays(eventStore, filters, account?.pubkey, fallbackRelays, selection);
-      const zaps = await queryThroughStore(config, relays, filters, 100);
+      const zaps = await queryThroughStore(config, relays, filters, { limit: 100 });
       return zaps.map((zap) => ({
         eventId: zap.id,
         sender: getZapSender(zap) ?? "",

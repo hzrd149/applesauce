@@ -1,6 +1,6 @@
 import type { RelayPoolLike } from "@kehto/shell";
 import type { Filter, NostrEvent } from "applesauce-core/helpers";
-import { concatMap, filter, firstValueFrom, Observable, of } from "rxjs";
+import { concatMap, filter, firstValueFrom, fromEvent, NEVER, Observable, of, takeUntil } from "rxjs";
 import type { EventStore } from "applesauce-core";
 import { mapEventsToStore } from "applesauce-core/observable";
 import type { RelayPool } from "applesauce-relay";
@@ -57,11 +57,33 @@ export function subscribeThroughStore(
   });
 }
 
-/** Loads filters from relays into the store, then returns the newest matches from the store */
-export async function queryThroughStore(context: KehtoPoolContext, relays: string[], filters: Filter[], limit = 500) {
-  await firstValueFrom(subscribeThroughStore(context, relays, filters).pipe(filter((item) => item === "EOSE")), {
-    defaultValue: undefined,
-  });
+/** Options for {@link queryThroughStore} */
+export interface QueryThroughStoreOptions {
+  /** The maximum number of events returned (default 500) */
+  limit?: number;
+  /** The wait for relays to send their stored events in milliseconds, overriding the context timeout */
+  timeout?: number;
+  /** The signal that stops waiting for relays */
+  signal?: AbortSignal;
+}
+
+/**
+ * Loads filters from relays into the store, then returns the newest matches from the store
+ * @throws if the signal aborts before relays answer
+ */
+export async function queryThroughStore(
+  context: KehtoPoolContext,
+  relays: string[],
+  filters: Filter[],
+  { limit = 500, timeout = context.timeout, signal }: QueryThroughStoreOptions = {},
+) {
+  signal?.throwIfAborted();
+  const eose$ = subscribeThroughStore({ ...context, timeout }, relays, filters).pipe(
+    filter((item) => item === "EOSE"),
+    takeUntil(signal ? fromEvent(signal, "abort") : NEVER),
+  );
+  await firstValueFrom(eose$, { defaultValue: undefined });
+  signal?.throwIfAborted();
 
   const events = [...context.eventStore.getByFilters(filters)];
   return events.sort((a, b) => b.created_at - a.created_at).slice(0, limit);
