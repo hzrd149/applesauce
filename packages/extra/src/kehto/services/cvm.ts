@@ -16,7 +16,10 @@ import { subscribeThroughStore, type KehtoPoolContext } from "../foundation/pool
 export interface KehtoCvmOptions {
   /** The discovery and request relays used when no explicit relay hints are supplied */
   defaultRelays?: string[];
-  /** The default MCP request timeout in milliseconds */
+  /**
+   * The default MCP request and registry call timeout in milliseconds, an integer from 1 to 300000
+   * @note discovery uses Kehto's fixed deadline instead
+   */
   timeoutMs?: number;
   /** The client information advertised during MCP initialization */
   clientInfo?: NostrCvmTransportOptions["clientInfo"];
@@ -38,8 +41,24 @@ export interface KehtoCvmTransport extends CvmTransport {
   dispose(): void;
 }
 
-/** Creates an encrypted ContextVM transport with its own ephemeral key over the shared pool and store */
+// Kehto accepts per-request timeouts up to five minutes
+const MAX_CVM_TIMEOUT_MS = 300_000;
+
+function assertCvmTimeout(timeoutMs: number | undefined) {
+  if (timeoutMs === undefined) return;
+
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_CVM_TIMEOUT_MS) {
+    throw new RangeError(`CVM timeoutMs must be an integer from 1 to ${MAX_CVM_TIMEOUT_MS}, got ${timeoutMs}`);
+  }
+}
+
+/**
+ * Creates an encrypted ContextVM transport with its own ephemeral key over the shared pool and store
+ * @throws if timeoutMs is not an integer from 1 to 300000
+ */
 export function createCvmTransport(context: KehtoPoolContext, options: KehtoCvmOptions = {}): KehtoCvmTransport {
+  assertCvmTimeout(options.timeoutMs);
+
   const subscriptions = new Subscription();
   const transport = createNostrCvmTransport({
     ...options,
@@ -106,7 +125,10 @@ export function createCvmTransport(context: KehtoPoolContext, options: KehtoCvmO
   };
 }
 
-/** Creates Kehto service options owning one ContextVM transport that the service or caller must dispose */
+/**
+ * Creates Kehto service options owning one ContextVM transport that the service or caller must dispose
+ * @throws if timeoutMs is not an integer from 1 to 300000
+ */
 export function createCvmOptions(
   context: KehtoPoolContext,
   options: KehtoCvmOptions = {},
@@ -114,9 +136,10 @@ export function createCvmOptions(
   return { transport: createCvmTransport(context, options) };
 }
 
-// Kehto's service gives each request its own deadline, so apply the configured default where the napplet sets none.
+// Kehto's service gives each request and registry call its own deadline, so apply the configured default where the napplet sets none.
 function withDefaultTimeout<T extends { type: string }>(message: T, timeoutMs: number | undefined): T {
-  if (timeoutMs === undefined || message.type !== "cvm.request") return message;
+  if (timeoutMs === undefined) return message;
+  if (message.type !== "cvm.request" && !message.type.startsWith("cvm.registry.")) return message;
 
   const request = message as unknown as CvmRequestMessage;
   if (request.options?.timeoutMs !== undefined) return message;
@@ -124,8 +147,14 @@ function withDefaultTimeout<T extends { type: string }>(message: T, timeoutMs: n
   return { ...message, options: { ...request.options, timeoutMs } };
 }
 
-/** Creates a ContextVM service with isolated window sessions and shell-owned ephemeral keys */
+/**
+ * Creates a ContextVM service with isolated window sessions and shell-owned ephemeral keys
+ * @throws if timeoutMs is not an integer from 1 to 300000
+ */
 export function createKehtoCvmService(context: KehtoPoolContext, options: KehtoCvmOptions = {}): KehtoCvmService {
+  // Window transports are created lazily, so reject a bad default before any napplet request depends on it
+  assertCvmTimeout(options.timeoutMs);
+
   const windows = new Map<string, CvmService>();
   let runtimeContext: ServiceRuntimeContext | undefined;
   let disposed = false;
@@ -163,7 +192,8 @@ export function createKehtoCvmService(context: KehtoPoolContext, options: KehtoC
   return {
     descriptor: { name: "cvm", version: "1.0.0", description: "Applesauce-backed NAP-CVM service" },
     handleMessage: (windowId, message, send) => {
-      if (disposed || !["cvm.discover", "cvm.request", "cvm.close"].includes(message.type)) return;
+      // Kehto's CVM service ignores types it does not handle, so route the whole domain to it
+      if (disposed || !message.type.startsWith("cvm.")) return;
 
       let window = windows.get(windowId);
       if (!window) {

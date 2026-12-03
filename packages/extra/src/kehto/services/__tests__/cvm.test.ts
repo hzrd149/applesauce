@@ -398,6 +398,24 @@ describe("CVM", () => {
     expect(pool.publish).toHaveBeenCalledTimes(2);
   });
 
+  it("routes registry methods to Kehto's CVM service", async () => {
+    const { service } = create();
+    const send = vi.fn();
+    service.handleMessage("one", { type: "cvm.registry.has", id: "has", selector: { family: "example" } }, send);
+    service.handleMessage("one", { type: "cvm.registry.list", id: "list" }, send);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(send).toHaveBeenCalledWith({ type: "cvm.registry.has.result", id: "has", has: false });
+    expect(send).toHaveBeenCalledWith({ type: "cvm.registry.list.result", id: "list", error: "unsupported method" });
+  });
+
+  it.each([0, 1.5, 300_001, Number.NaN])("rejects an invalid default timeout of %s at creation", (timeoutMs) => {
+    const { context } = create();
+
+    expect(() => createKehtoCvmService(context, { timeoutMs })).toThrow(RangeError);
+    expect(() => createCvmTransport(context, { timeoutMs })).toThrow(RangeError);
+  });
+
   it("times out unanswered requests", async () => {
     const { service } = create();
     const send = vi.fn();
