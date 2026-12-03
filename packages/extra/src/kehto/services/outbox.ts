@@ -206,7 +206,13 @@ export async function planOutboxPublish(
     const fallback = await firstValueFrom(configured$(config.fallbackRelays, []));
     outboxes = selectWriteRelays(config.eventStore, account.pubkey, fallback);
   }
-  const inboxes = options.toInboxes?.length ? (await planOutboxRelays(config, options.toInboxes, "write")).relays : [];
+
+  // NAP-OUTBOX forbids fallback relays for recipients, and a recipient without a relay list is skipped instead of failing the publish
+  let inboxes: string[] = [];
+  if (options.toInboxes?.length) {
+    await loadRelayLists(config, options.toInboxes);
+    inboxes = mergeRelaySets(...options.toInboxes.map((pubkey) => getStoredInboxes(config.eventStore, pubkey)));
+  }
 
   const requiredRelays = mergeRelaySets(outboxes, inboxes);
   if ((options.toOutbox !== false || options.toInboxes?.length) && requiredRelays.length === 0)

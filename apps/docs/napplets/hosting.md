@@ -228,6 +228,7 @@ The host admits the domains each napplet was granted at mount and allows their i
 Napplet relay hints need both `permissions` and `allowRelayHints: true`. Hints are added to the planned outbox relays, so a hinted publish still reaches the user's outboxes, and the prompt lists every relay origin before signing.
 
 - `context.approve` still runs when an approved operation signs. Remember the user's answer per napplet so one publish does not ask twice.
+- Publishes reach each `toInboxes` recipient's inbox relays. A recipient without a relay list is skipped, because fallback relays never stand in for an inbox.
 - Planned uploads go only to the user's first Blossom server; mirroring would contact servers the prompt did not show.
 - `nostr:` resources resolve through the store's loaders without a network approval.
 - DM is unavailable with `permissions`: Kehto's DM relay planning has no recipients yet, so DM history, sends, and subscriptions are refused.

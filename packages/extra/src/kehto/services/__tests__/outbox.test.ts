@@ -231,6 +231,16 @@ describe("planned outbox", () => {
     expect(store.hasEvent(result.eventId!)).toBe(true);
   });
 
+  it("skips recipients without relay lists instead of using fallback relays", async () => {
+    const carol = getPublicKey(new Uint8Array(32).fill(3));
+    const router = createOutboxRouter(await create({ fallbackRelays: ["wss://fallback.relay.com/"] }));
+
+    const plan = await router.planPublish({ toInboxes: [bob, carol] });
+    expect(plan.relays).toEqual(["wss://alice.relay.com/", "wss://bob-in.relay.com/"]);
+
+    await expect(router.planPublish({ toOutbox: false, toInboxes: [carol] })).rejects.toThrow("relay list unavailable");
+  });
+
   it("ignores relay hints unless the host allows them", async () => {
     const router = createOutboxRouter(await create({ approve: () => true }));
     const plan = await router.planPublish({ relays: ["wss://hint.relay.com/"] });
