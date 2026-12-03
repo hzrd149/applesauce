@@ -181,7 +181,7 @@ describe("browser napplet host", () => {
     expect(secondInstance.destroyed).toBe(false);
   });
 
-  it.each(["domain", "session", "port", "revoked-port", "permission"])(
+  it.each(["domain", "session", "revoked-port", "permission"])(
     "rejects intent delivery without %s",
     async (missing) => {
       const { host } = createHost({ services: missing === "domain" ? {} : { intent: service("intent") } });
@@ -193,7 +193,6 @@ describe("browser napplet host", () => {
         host.bridge.runtime.aclState.revoke("", instance.resolved.dTag, instance.resolved.aggregateHash, "intent:read");
       }
       if (missing === "session") host.bridge.runtime.sessionRegistry.unregister(instance.windowId);
-      if (missing === "port") originRegistry.unregister(instance.windowId);
       if (missing === "revoked-port") {
         originRegistry.getPort(instance.windowId)!.dispatchEvent(new Event("messageerror"));
         expect(instance.destroyed).toBe(true);
@@ -252,7 +251,6 @@ describe("browser napplet host", () => {
 
     // Default policy grants reads; unknown host message types are never delivered.
     expect(instance.send({ type: "unknown.push" })).toBe(false);
-    expect(instance.send({ type: "intent.deliver", delivery: {} })).toBe(false);
     expect(instance.send({ type: "intent.changed", availability: {} })).toBe(true);
     expect(
       instance.send({

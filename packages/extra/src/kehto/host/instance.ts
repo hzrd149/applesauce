@@ -120,21 +120,6 @@ export function createNappletInstance(resolved: ResolvedNapplet, source: "cache"
     send(message) {
       if (instanceDestroyed || !readySettled) return false;
 
-      // Kehto 0.32's recipient map omits intent.deliver. Apply its recipient
-      // policy explicitly until the runtime supports this host-owned delivery.
-      if (message.type === "intent.deliver") {
-        const delivery = "delivery" in message ? message.delivery : undefined;
-        if (!delivery || typeof delivery !== "object" || Array.isArray(delivery)) return false;
-        const fields = delivery as Record<string, unknown>;
-        for (const key of ["sender", "archetype", "action", "convention"] as const) {
-          if (typeof fields[key] !== "string") return false;
-        }
-        if (!environment?.capabilities.domains.includes("intent")) return false;
-        if (!bridge.runtime.sessionRegistry.isRegistered(windowId)) return false;
-        if (!context.getRuntimeContext()?.hasCapability(windowId, "intent:read") || !sourceWindow) return false;
-        return originRegistry.postToNapplet(windowId, message);
-      }
-
       return context.getRuntimeContext()?.sendToEligibleNapplet(windowId, message) ?? false;
     },
     destroy() {
