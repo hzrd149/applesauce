@@ -5,12 +5,7 @@ import { combineLatest, startWith } from "rxjs";
 import { kehtoAccount$, type KehtoAccount } from "../foundation/account.js";
 import { decryptForNapplet$ } from "../foundation/encryption.js";
 import { createKehtoRelayPool } from "../foundation/pool.js";
-import {
-  relaySelection$,
-  selectRelayTier,
-  selectWriteRelays,
-  type KehtoRelaySelection,
-} from "../foundation/relays.js";
+import { relaySelection$, selectRelayTier, selectWriteRelays, type KehtoRelaySelection } from "../foundation/relays.js";
 import { createKehtoSigner } from "../foundation/signer.js";
 import { configured$ } from "../helpers.js";
 import type { KehtoContext } from "../types.js";

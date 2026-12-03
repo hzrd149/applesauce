@@ -161,7 +161,9 @@ describe("browser napplet host", () => {
     expect(instance.destroyed).toBe(true);
     expect(host.bridge.runtime.sessionRegistry.isRegistered(instance.windowId)).toBe(false);
     expect(originRegistry.getPort(instance.windowId)).toBeUndefined();
-    expect(revoked).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ windowId: instance.windowId, reason: "host" }));
+    expect(revoked).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ windowId: instance.windowId, reason: "host" }),
+    );
   });
 
   it("keeps separate hosts isolated", async () => {
