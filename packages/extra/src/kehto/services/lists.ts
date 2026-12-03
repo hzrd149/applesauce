@@ -7,6 +7,7 @@ import type { KehtoSignRequest } from "../types.js";
 import type { ListsServiceOptions } from "@kehto/services";
 import { EventFactory } from "applesauce-core/factories";
 import {
+  isHexKey,
   isSafeRelayURL,
   kinds,
   normalizeToPubkey,
@@ -146,7 +147,7 @@ function itemTag(definition: KehtoListDefinition, item: ListItem): string[] {
       return [name, pubkey];
     }
     case "event":
-      if (!/^[0-9a-f]{64}$/i.test(value)) throw new ListError("invalid-item", "event values must be 32-byte hex");
+      if (!isHexKey(value)) throw new ListError("invalid-item", "event values must be 32-byte hex");
       return [name, value.toLowerCase()];
     case "address":
       if (!/^\d+:[0-9a-f]{64}:/i.test(value))
