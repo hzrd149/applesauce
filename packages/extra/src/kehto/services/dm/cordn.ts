@@ -17,6 +17,7 @@ import {
   throwError,
   timeout,
 } from "rxjs";
+import type { CordnGroupMessage } from "@kehto/services";
 import type { KehtoPoolContext } from "../../foundation/pool.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -68,17 +69,7 @@ export interface KehtoCordnCoordinatorOptions {
   verifyEvent?: typeof verifyEvent;
 }
 
-/** An opaque MLS message stored by a Cordn coordinator */
-export interface CordnGroupMessage {
-  /** The coordinator-assigned message cursor */
-  cursor: number;
-  /** The MLS group id */
-  gid: string;
-  /** The base64-encoded encrypted group payload */
-  msg_64: string;
-  /** The coordinator timestamp */
-  at: number;
-}
+export type { CordnGroupMessage };
 
 /** A pending welcome that must be acknowledged only after durable MLS processing */
 export interface CordnWelcome {

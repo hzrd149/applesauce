@@ -327,7 +327,7 @@ export function createMultiProtocolDmAdapter(config: KehtoDmOptions): DmAdapter 
             available: active.length > 0,
             ownerPubkey: active[0]?.session.ownerPubkey,
             implementations: active.map(({ protocol }) => protocol.id),
-            capabilities: active.length ? ["send", "history", "subscribe"] : [],
+            capabilities: active.length ? ["send", "receive", "subscribe", "history"] : [],
           }),
         ),
       );

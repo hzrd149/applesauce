@@ -109,7 +109,11 @@ describe("composable DM protocols", () => {
   it("supports a custom-only protocol with no store, pool, or signer", async () => {
     const custom = memoryProtocol("custom-chat");
     const dm = compose([custom.protocol], { routeSend: useProtocol("custom-chat") });
-    expect(await dm.status()).toMatchObject({ available: true, implementations: ["custom-chat"] });
+    expect(await dm.status()).toMatchObject({
+      available: true,
+      implementations: ["custom-chat"],
+      capabilities: ["send", "receive", "subscribe", "history"],
+    });
     expect((await dm.send({ recipients: [bob], content: "hello" })).message.content).toBe("hello");
     expect(custom.publish).toHaveBeenCalledTimes(1);
   });
