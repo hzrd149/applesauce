@@ -126,3 +126,35 @@ describe("count", () => {
     expect(count.isFilterSupported!({}, 0)).not.toBe(true);
   });
 });
+
+describe("planned count", () => {
+  it("plans the authors' outboxes and counts only the planned relays", async () => {
+    pool.count.mockReturnValue(of({ "wss://approved.relay.com/": { ok: true, value: { count: 2 } } }));
+    const count = createCountOptions(await create());
+    const filters = [{ authors: [bob], kinds: [1] }];
+
+    expect(await count.planCount!({ filters, windowId: "w" })).toEqual({ relays: ["wss://bob-out.relay.com/"] });
+    expect(await count.count({ filters, windowId: "w", relays: ["wss://approved.relay.com/"] })).toMatchObject({
+      ok: true,
+      count: 2,
+    });
+    expect(pool.count).toHaveBeenCalledWith(["wss://approved.relay.com/"], filters);
+  });
+
+  it("stops counting when the approval ends", async () => {
+    const responses = new Subject<any>();
+    pool.count.mockReturnValue(responses);
+    const controller = new AbortController();
+    const count = createCountOptions(await create({ timeout: 1000 }));
+    const result = count.count({
+      filters: [{ kinds: [1] }],
+      windowId: "w",
+      relays: ["wss://approved.relay.com/"],
+      signal: controller.signal,
+    });
+
+    controller.abort();
+    expect(await result).toEqual({ ok: false, error: "policy-denied" });
+    expect(responses.observed).toBe(false);
+  });
+});
