@@ -289,6 +289,20 @@ describe("planned outbox", () => {
     expect(store.hasEvent(note.id)).toBe(true);
   });
 
+  it("adds relay hints to author outboxes for direct queries and subscriptions", async () => {
+    const router = createOutboxRouter(await create({ allowRelayHints: true }));
+    const filters = [{ authors: [bob], kinds: [1] }];
+    const hinted = { relays: ["wss://hint.relay.com/"], timeoutMs: 10 };
+    const relays = ["wss://bob-out.relay.com/", "wss://hint.relay.com/"];
+
+    await router.query(filters, hinted);
+    expect(pool.req).toHaveBeenLastCalledWith(relays, filters);
+
+    const subscription = router.subscribe(filters, hinted, { event: vi.fn(), closed: vi.fn() });
+    expect(pool.req).toHaveBeenLastCalledWith(relays, filters);
+    subscription.close();
+  });
+
   it("stops a planned query when the approval aborts", async () => {
     const controller = new AbortController();
     const router = createOutboxRouter(await create());

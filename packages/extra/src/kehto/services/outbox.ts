@@ -42,13 +42,7 @@ import {
 import { kehtoAccount$ } from "../foundation/account.js";
 import { decryptForNapplet, decryptForNapplet$ } from "../foundation/encryption.js";
 import { publishThroughStore, queryThroughStore, subscribeThroughStore } from "../foundation/pool.js";
-import {
-  getStoredInboxes,
-  getStoredOutboxes,
-  relaySelection$,
-  selectReadRelays,
-  selectWriteRelays,
-} from "../foundation/relays.js";
+import { getStoredInboxes, relaySelection$, selectReadRelays, selectWriteRelays } from "../foundation/relays.js";
 import { signForNapplet } from "../foundation/signer.js";
 import { configured$, errorMessage, settle } from "../helpers.js";
 
@@ -131,8 +125,6 @@ export async function planOutboxRelays(
 
 /** Observes author outboxes, fallback settings, and selection limits for the lifetime of a read */
 function readRelays$(config: KehtoOutboxOptions, filters: Filter[], options?: OutboxQueryOptions) {
-  if (config.allowRelayHints && options?.relays?.length) return of(options.relays);
-
   const authors = [...new Set(options?.authors ?? filters.flatMap((filter) => filter.authors ?? []))];
   const users$ = of(authors.map((pubkey) => ({ pubkey }))).pipe(includeMailboxes(config.eventStore));
   const fallbackRelays$ = configured$(config.fallbackRelays, []);
@@ -158,6 +150,8 @@ function readRelays$(config: KehtoOutboxOptions, filters: Filter[], options?: Ou
       });
       return mergeRelaySets(selected.flatMap((user) => user.relays ?? []));
     }),
+    // Hints extend the discovered relays, matching planned reads
+    map((relays) => mergeRelaySets(relays, relayHints(config, options?.relays))),
     distinctUntilChanged(
       (previous, current) => previous.length === current.length && previous.every((relay) => current.includes(relay)),
     ),
@@ -321,12 +315,14 @@ export type KehtoOutboxRouter = OutboxRouter &
 /** Creates a NAP-OUTBOX router on the event store and its loaders, with planned execution for permission-enabled runtimes */
 export function createOutboxRouter(config: KehtoOutboxOptions): KehtoOutboxRouter {
   const { eventStore } = config;
+  // Kehto's NostrFilter is structurally a NIP-01 filter
+  const planRead: KehtoOutboxRouter["planRead"] = (filters, options) =>
+    planOutboxRead(config, filters as Filter[], options);
 
   return {
     resolveRelays: ({ authors = [], pubkey, direction }) =>
       planOutboxRelays(config, pubkey ? [pubkey] : authors, direction),
-    // Kehto's NostrFilter is structurally a NIP-01 filter
-    planRead: (filters, options) => planOutboxRead(config, filters as Filter[], options),
+    planRead,
     queryWithPlan: (filters, options, plan, signal) =>
       queryOutboxPlan(config, filters as Filter[], options, plan, signal),
     subscribeWithPlan: (filters, plan, sink) => subscribeOutboxPlan(config, filters as Filter[], plan, sink),
@@ -341,26 +337,9 @@ export function createOutboxRouter(config: KehtoOutboxOptions): KehtoOutboxRoute
       const decryptedEvent = await decryptForNapplet(config, event);
       return { result: toRelayEventResult(decryptedEvent) };
     },
-    // Kehto's NostrFilter is structurally a NIP-01 filter
-    query: async (nostrFilters, options) => {
-      const filters = nostrFilters as Filter[];
-      const authors = options?.authors ?? filters.flatMap((filter) => filter.authors ?? []);
-      const hinted = config.allowRelayHints ? options?.relays : undefined;
-      const relays = hinted?.length ? hinted : (await planOutboxRelays(config, [...new Set(authors)])).relays;
-      const events = await queryThroughStore(config, relays, filters, {
-        limit: options?.limit,
-        timeout: options?.timeoutMs ?? config.timeout,
-      });
-
-      // Kehto expects a promise here; subscription paths keep their observable pipeline.
-      const results = await Promise.all(
-        events.map(async (event) => {
-          const decryptedEvent = await decryptForNapplet(config, event);
-          return toRelayEventResult(decryptedEvent);
-        }),
-      );
-      return { events: results };
-    },
+    // Without a permission runtime Kehto runs reads directly, so plan and execute in one step
+    query: async (filters, options) =>
+      queryOutboxPlan(config, filters as Filter[], options, await planRead(filters, options)),
     subscribe: (nostrFilters, options, sink) => {
       const filters = nostrFilters as Filter[];
       const subscription = defer(() => readRelays$(config, filters, options))
@@ -377,36 +356,9 @@ export function createOutboxRouter(config: KehtoOutboxOptions): KehtoOutboxRoute
         });
       return { close: () => subscription.unsubscribe() };
     },
-    publish: async (template, options = {}) => {
-      const windowId = config.getWindowId?.();
-
+    publish: async (template, options) => {
       try {
-        const account = await firstValueFrom(kehtoAccount$(config));
-        if (!account) throw new Error("No signer configured");
-
-        const event = await signForNapplet(account.signer, template, {
-          approve: config.approve,
-          windowId,
-        });
-        const inboxes = options.toInboxes?.length
-          ? (await planOutboxRelays(config, options.toInboxes, "write")).relays
-          : [];
-        const storedOutboxes = getStoredOutboxes(config.eventStore, account.pubkey);
-        const outboxes =
-          options.toOutbox === false
-            ? []
-            : storedOutboxes.length
-              ? storedOutboxes
-              : await firstValueFrom(configured$(config.fallbackRelays, []));
-        const relays = mergeRelaySets(config.allowRelayHints ? options.relays : undefined, outboxes, inboxes);
-        const results = await publishThroughStore(config, relays, event);
-
-        return {
-          ok: true,
-          event,
-          eventId: event.id,
-          relays: Object.fromEntries(results.map((result) => [result.from, result.ok])),
-        };
+        return await publishOutboxPlan(config, template, await planOutboxPublish(config, options));
       } catch (err) {
         return { ok: false, error: errorMessage(err, "rejected") };
       }
