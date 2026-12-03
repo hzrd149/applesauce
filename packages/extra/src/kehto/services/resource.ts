@@ -1,7 +1,12 @@
 import type { EventStore } from "applesauce-core";
 import type { Observable } from "rxjs";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { ResourceServiceError, type ResourceServiceOptions } from "@kehto/services";
+import {
+  ResourceAuthorizationError,
+  ResourceServiceError,
+  type ResourceFetchInit,
+  type ResourceServiceOptions,
+} from "@kehto/services";
 import { castUser } from "applesauce-common/casts";
 import { mergeBlossomServers, normalizeBlossomServer } from "applesauce-common/helpers";
 import { bytesToHex, decodePointer, kinds } from "applesauce-core/helpers";
@@ -54,7 +59,7 @@ export function createResourceOptions(options: KehtoResourceOptions): ResourceSe
   const maxBytes = options.maxBytes ?? 10 * 1024 * 1024;
   const fetcher = options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init));
 
-  async function fetchServer(url: URL, signal: AbortSignal) {
+  async function fetchServer(url: URL, init: ResourceFetchInit) {
     if (url.protocol !== "https:") throw new ResourceServiceError("blocked-by-policy", "HTTPS required");
 
     const allowed = options.allowHost
@@ -62,8 +67,12 @@ export function createResourceOptions(options: KehtoResourceOptions): ResourceSe
       : !PRIVATE_HOST.test(url.hostname.replace(/\.$/, ""));
     if (!allowed) throw new ResourceServiceError("blocked-by-policy", "private host or denied by host policy");
 
-    signal.throwIfAborted();
-    return fetcher(url, { signal, credentials: "omit", referrerPolicy: "no-referrer", redirect: "error" });
+    init.signal.throwIfAborted();
+    const request = (signal: AbortSignal) =>
+      fetcher(url, { signal, credentials: "omit", referrerPolicy: "no-referrer", redirect: "error" });
+
+    // A permission-enabled runtime approves each origin before the request leaves the host
+    return init.authorizeNetwork ? init.authorizeNetwork(url.href, request) : request(init.signal);
   }
 
   async function readBytes(response: Response): Promise<Uint8Array> {
@@ -98,7 +107,7 @@ export function createResourceOptions(options: KehtoResourceOptions): ResourceSe
   }
 
   /** Fetches a blob from the first server that returns bytes matching the hash */
-  async function fetchBlossom(url: URL, signal: AbortSignal) {
+  async function fetchBlossom(url: URL, init: ResourceFetchInit) {
     const hash = /^([0-9a-f]{64})(?:\.[^/]+)?$/i.exec(url.pathname)?.[1]?.toLowerCase();
     if (!hash) throw new ResourceServiceError("invalid-request", "invalid Blossom hash");
 
@@ -113,22 +122,26 @@ export function createResourceOptions(options: KehtoResourceOptions): ResourceSe
     }
 
     const attemptedServers = new Set<string>();
+    let denied: ResourceAuthorizationError | undefined;
     for await (const candidate of serverCandidates()) {
       const server = String(candidate);
       if (attemptedServers.has(server)) continue;
       attemptedServers.add(server);
 
       try {
-        const response = await fetchServer(new URL(hash, server), signal);
+        const response = await fetchServer(new URL(hash, server), init);
         if (!response.ok) continue;
 
         const bytes = await readBytes(response);
         if (bytesToHex(sha256(bytes)) !== hash) continue;
         return { bytes, type: response.headers.get("content-type") ?? "" };
       } catch (err) {
-        if (signal.aborted || (err instanceof ResourceServiceError && err.code === "too-large")) throw err;
+        if (init.signal.aborted || (err instanceof ResourceServiceError && err.code === "too-large")) throw err;
+        // A denied server origin is skipped, but reported when no other server has the blob
+        if (err instanceof ResourceAuthorizationError) denied = err;
       }
     }
+    if (denied) throw denied;
     throw new ResourceServiceError("not-found", "no Blossom server returned the blob");
   }
 
@@ -152,8 +165,8 @@ export function createResourceOptions(options: KehtoResourceOptions): ResourceSe
     return { bytes: new TextEncoder().encode(JSON.stringify(event)), type: "application/json" };
   }
 
-  async function fetchHttp(url: URL, signal: AbortSignal) {
-    const response = await fetchServer(url, signal);
+  async function fetchHttp(url: URL, init: ResourceFetchInit) {
+    const response = await fetchServer(url, init);
     if (!response.ok) throw new ResourceServiceError("not-found", `${response.status}`);
     return { bytes: await readBytes(response), type: response.headers.get("content-type") ?? "" };
   }
@@ -180,7 +193,7 @@ export function createResourceOptions(options: KehtoResourceOptions): ResourceSe
       } else {
         switch (url.protocol) {
           case "blossom:":
-            result = await fetchBlossom(url, signal);
+            result = await fetchBlossom(url, request);
             break;
           case "nostr:":
             result = await fetchNostr(url);
@@ -192,7 +205,7 @@ export function createResourceOptions(options: KehtoResourceOptions): ResourceSe
             break;
           }
           case "https:":
-            result = await fetchHttp(url, signal);
+            result = await fetchHttp(url, request);
             break;
           default:
             throw new ResourceServiceError("unsupported-scheme", url.protocol);

@@ -4,6 +4,7 @@ import { getPublicKey } from "applesauce-core/helpers/keys";
 import { BehaviorSubject, of, Subject } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createKehtoShellAdapter } from "../../index.js";
+import { ResourceAuthorizationError } from "@kehto/services";
 import { createResourceOptions } from "../resource.js";
 
 const aliceKey = new Uint8Array(32).fill(1);
@@ -282,5 +283,47 @@ describe("resource host policy", () => {
       "redirect.example",
       "public.example",
     ]);
+  });
+});
+
+describe("planned resources", () => {
+  const bytes = new TextEncoder().encode("hello");
+  const hash = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+
+  it("authorizes each Blossom and HTTPS origin before fetching", async () => {
+    const fetcher = vi.fn(async () => new Response(bytes));
+    const authorized: string[] = [];
+    const authorizeNetwork = async <T>(destination: string, run: (signal: AbortSignal) => Promise<T>) => {
+      authorized.push(destination);
+      return run(new AbortController().signal);
+    };
+    const resource = createResourceOptions({
+      eventStore: store,
+      fetch: fetcher,
+      fallbackServers: ["https://blossom.example/"],
+    });
+    const init = { signal: new AbortController().signal, authorizeNetwork };
+
+    await resource.fetch!("blossom:" + hash, init);
+    await resource.fetch!("https://files.example/a.png", init);
+    expect(authorized).toEqual([`https://blossom.example/${hash}`, "https://files.example/a.png"]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not fetch from a denied origin and reports the denial", async () => {
+    const fetcher = vi.fn(async () => new Response(bytes));
+    const resource = createResourceOptions({
+      eventStore: store,
+      fetch: fetcher,
+      fallbackServers: ["https://blossom.example/"],
+    });
+    const authorizeNetwork = async () => {
+      throw new ResourceAuthorizationError("denied");
+    };
+
+    await expect(
+      resource.fetch!("blossom:" + hash, { signal: new AbortController().signal, authorizeNetwork }),
+    ).rejects.toBeInstanceOf(ResourceAuthorizationError);
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });
