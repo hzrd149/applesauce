@@ -10,7 +10,7 @@ export interface KehtoHostOptions {
   services?: ServiceRegistry;
   /**
    * Partial shell hooks that extend the applesauce defaults, including `permissions` for Kehto's approval prompts
-   * @note With `permissions` set, the DM service refuses every request until Kehto plans DM relays per recipient
+   * @note With `permissions` set, the DM service refuses history, sends, and subscriptions until Kehto plans DM relays per recipient
    */
   shell?: KehtoShellOverrides;
   /** The application-owned verified artifact cache */

@@ -24,6 +24,8 @@ const host = createKehtoHost(context, {
 
 Use `createKehtoDmService(context)` to support both default protocols. Omit the `dm` registry entry entirely when your app does not support messaging.
 
+DM is unavailable in hosts with [approval prompts](./hosting.md#approval-prompts) enabled: Kehto plans DM relays without the recipients, so it refuses DM history, sends, and subscriptions until that planning exists upstream.
+
 `createMultiProtocolDmAdapter` from `applesauce-extra/kehto` composes message protocol adapters into Kehto's existing `DmAdapter`; `createDmOptions` wraps it as service options. Legacy NIP-04 and NDR integrations can borrow an application's client or construct their own; custom adapters can use other transports and authentication.
 
 ## Usage

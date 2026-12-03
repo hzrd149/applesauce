@@ -31,7 +31,7 @@ export interface KehtoContext {
   signer?: ISigner | Observable<ISigner | undefined>;
   /** Whether napplet reads decrypt encrypted content (default false), required to enable the DM service */
   decrypt?: boolean;
-  /** Whether outbox requests accept napplet-supplied relay hints (default false) */
+  /** Whether outbox requests add napplet relay hints to their plans (default false), which Kehto only accepts with shell permissions */
   allowRelayHints?: boolean;
   /** The host plaintext cache, keyed by account pubkey and event id */
   decryptionCache?: EncryptedContentCache;

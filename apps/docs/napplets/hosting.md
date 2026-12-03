@@ -203,6 +203,31 @@ if (!delivered) throw new Error("Target unavailable or delivery denied");
 
 Delivery requires a live initialized instance and current recipient permissions. Intent delivery requires the granted `intent` domain and `intent:read` capability. It returns false for unavailable instances, denied recipients, and unsupported message types. A true result means the message was sent, not that the napplet completed the action. Intent selection and sender identity remain application policy.
 
+### Approval prompts
+
+Pass Kehto's `permissions` hooks in `shell` to run every service on its approval-aware path. Each service plans its exact destinations (relays, Blossom servers, origins) first, and your prompt approves them before anything leaves the host:
+
+```ts
+const host = createKehtoHost(context, {
+  services,
+  shell: {
+    permissions: {
+      prompt: async ({ missing }) =>
+        (await askUser(missing)) ? { effect: "allow", lifetime: "session" } : { effect: "deny", lifetime: "once" },
+    },
+  },
+});
+```
+
+The host admits the domains each napplet was granted at mount and allows their interface access without asking, so prompts only cover real scopes such as relay origins, list identities, and links. Use `defaultDecision` to allow low-risk operations without a prompt. Clock, timer, and cancellation hooks default to the browser's.
+
+Napplet relay hints need both `permissions` and `allowRelayHints: true`. Hints are added to the planned outbox relays, so a hinted publish still reaches the user's outboxes, and the prompt lists every relay origin before signing.
+
+- `context.approve` still runs when an approved operation signs. Remember the user's answer per napplet so one publish does not ask twice.
+- Planned uploads go only to the user's first Blossom server; mirroring would contact servers the prompt did not show.
+- `nostr:` resources resolve through the store's loaders; Blossom and HTTPS resources ask per origin.
+- DM is unavailable with `permissions`: Kehto's DM relay planning has no recipients yet, so DM history, sends, and subscriptions are refused.
+
 ### Lower-level integration
 
 If your application already manages a Kehto shell, use the [service registry and shell adapter](./services.md). The browser host has a separate entry point so services-only imports do not load the browser shell or artifact resolver.
@@ -218,4 +243,4 @@ The host registers its message listener automatically; do not also register `hos
 - Let Kehto own attached service lifecycle callbacks; clean up separately owned resources yourself
 - Keep using the pool, store, signer, and cache after host destruction if other features need them
 
-The [Napplet Loader example](https://applesauce.build/examples/#/example/napplet/loader) demonstrates prompts, theme changes, notifications, intent routing, persistent caches, and concurrent panes.
+The [Napplet Loader example](https://applesauce.build/examples/#/example/napplet/loader) demonstrates approval prompts, theme changes, notifications, intent routing, persistent caches, and concurrent panes.
