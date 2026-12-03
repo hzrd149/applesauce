@@ -2,6 +2,7 @@ import type { ServiceRuntimeContext } from "@kehto/runtime";
 import type { ResolvedNapplet } from "@kehto/nip/5d";
 import {
   denyNappletControllerAccess,
+  denyNappletReferrer,
   originRegistry,
   prepareNappletSrcdoc,
   resolveShellEnvironment,
@@ -35,6 +36,7 @@ export function createNappletInstance(resolved: ResolvedNapplet, source: "cache"
   let shellInitialized = false;
   let readySettled = false;
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
+  let stopObservingFrame: (() => void) | undefined;
   let resolveReady!: () => void;
   let rejectReady!: (error: Error) => void;
   const ready = new Promise<void>((resolve, reject) => {
@@ -63,12 +65,8 @@ export function createNappletInstance(resolved: ResolvedNapplet, source: "cache"
   }
 
   function handleLoad() {
-    // An instance represents one document; a subsequent navigation requires a new instance.
-    if (documentLoaded) {
-      instance.destroy();
-      return;
-    }
-    if (!iframe?.contentWindow) return;
+    // Kehto's frame observer revokes the instance when a subsequent document loads.
+    if (documentLoaded || !iframe?.contentWindow) return;
     if (sourceWindow !== iframe.contentWindow) {
       shellInitialized = false;
       registerFrame();
@@ -108,7 +106,9 @@ export function createNappletInstance(resolved: ResolvedNapplet, source: "cache"
       // This host executes untrusted documents without same-origin or top-navigation privileges.
       frame.setAttribute("sandbox", "allow-scripts");
       denyNappletControllerAccess(frame);
+      denyNappletReferrer(frame);
       registerFrame();
+      stopObservingFrame = bridge.observeFrame(frame, windowId);
       frame.addEventListener("load", handleLoad);
       readyTimer = setTimeout(() => {
         rejectReady(new Error("Napplet initialization timed out"));
@@ -128,6 +128,7 @@ export function createNappletInstance(resolved: ResolvedNapplet, source: "cache"
       clearTimeout(readyTimer);
       rejectReady(new Error("Napplet instance is destroyed"));
       onDestroy(windowId);
+      stopObservingFrame?.();
       if (iframe) {
         iframe.removeEventListener("load", handleLoad);
         mountedFrames.delete(iframe);
@@ -136,9 +137,8 @@ export function createNappletInstance(resolved: ResolvedNapplet, source: "cache"
       sourceWindow = undefined;
       if (wasMounted) {
         cleanupAll([
-          () => bridge.runtime.destroyWindow(windowId),
-          () => bridge.runtime.sessionRegistry.unregister(windowId),
-          () => originRegistry.unregister(windowId),
+          // Releases the runtime window and notifies onNappletRevoked with reason "host".
+          () => bridge.revokeNapplet(windowId),
           // Stop execution while leaving ownership of the DOM element with the app.
           () => {
             iframe!.srcdoc = "";

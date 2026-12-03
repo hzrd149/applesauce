@@ -161,7 +161,7 @@ describe("browser napplet host", () => {
     expect(instance.destroyed).toBe(true);
     expect(host.bridge.runtime.sessionRegistry.isRegistered(instance.windowId)).toBe(false);
     expect(originRegistry.getPort(instance.windowId)).toBeUndefined();
-    if (action === "revoke") expect(revoked).toHaveBeenCalledOnce();
+    expect(revoked).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ windowId: instance.windowId, reason: "host" }));
   });
 
   it("keeps separate hosts isolated", async () => {
@@ -222,6 +222,7 @@ describe("browser napplet host", () => {
     expect(first.environment?.capabilities.domains).toContain("intent");
     expect(originRegistry.getWindowId(first.window!)).toBe(first.windowId);
     expect(firstFrame.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(firstFrame.getAttribute("referrerpolicy")).toBe("no-referrer");
     expect(custom.onRegistered).toHaveBeenCalledOnce();
     first.destroy();
     first.destroy();
@@ -455,7 +456,8 @@ describe("browser napplet host", () => {
   });
 
   it("revokes an instance on a subsequent document load", async () => {
-    const { host } = createHost();
+    const revoked = vi.fn();
+    const { host } = createHost({ shell: { onNappletRevoked: revoked } });
     const fixture = await artifact();
     const instance = await host.resolve(fixture.event, fixture);
     const iframe = frame();
@@ -464,5 +466,9 @@ describe("browser napplet host", () => {
     iframe.srcdoc = "<html><body>Changed document</body></html>";
     await vi.waitFor(() => expect(instance.destroyed).toBe(true));
     expect(originRegistry.getAllWindowIds()).not.toContain(instance.windowId);
+    expect(host.bridge.runtime.sessionRegistry.isRegistered(instance.windowId)).toBe(false);
+    expect(revoked).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ windowId: instance.windowId, reason: "second-load" }),
+    );
   });
 });

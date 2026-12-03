@@ -53,6 +53,8 @@ export function createKehtoHost(context: KehtoContext, options: KehtoHostOptions
 
   const onNappletRevoked = adapter.onNappletRevoked;
   adapter.onNappletRevoked = (revocation) => {
+    // Destroying an instance removes it from the map before revoking, so a host-initiated
+    // revocation skips this lookup and only reaches the application hook.
     try {
       instances.get(revocation.windowId)?.instance.destroy();
     } finally {

@@ -62,7 +62,19 @@ Here `manifestEvent` is a signed napplet manifest event (kind 5129, 15129, or 35
 
 Resolution verifies the manifest signature and artifact hashes before mounting. The default fetcher combines declared Blossom locations with the author's server list, using configured fallback servers when neither is available. It throws when resolution fails.
 
-Mounting sets `sandbox="allow-scripts"`, applies Kehto's controller restrictions, registers the source window, and prepares the document with Kehto's CSP and namespace bindings. The host does not create or remove DOM elements. Kehto’s [shell package](https://kehto.github.io/web/docs/packages/shell) documents source registration, document preparation, and browser message routing.
+Mounting sets `sandbox="allow-scripts"` and `referrerpolicy="no-referrer"`, applies Kehto's controller restrictions, registers the source window, and prepares the document with Kehto's CSP and namespace bindings. The host does not create or remove DOM elements. Kehto’s [shell package](https://kehto.github.io/web/docs/packages/shell) documents source registration, document preparation, and browser message routing.
+
+Add Kehto's frame and referrer policies to the host page `<head>`. WebKit ignores the iframe `referrerpolicy` attribute for `srcdoc` documents, and without the frame policy a napplet can navigate its frame before the first load is observed. Kehto logs a console warning when either is missing:
+
+```ts
+import { renderNappletFramePolicyMeta, renderNappletReferrerPolicyMeta } from "@kehto/shell";
+
+const head = `${renderNappletFramePolicyMeta()}${renderNappletReferrerPolicyMeta()}`;
+// <meta http-equiv="Content-Security-Policy" content="frame-src 'none'">
+// <meta name="referrer" content="no-referrer">
+```
+
+Both apply to the whole host page: `frame-src 'none'` blocks URL-loaded iframes, and the referrer policy removes the `Referer` header from the app's own requests.
 
 `whenReady()` waits for document load and for Kehto to accept `shell.ready` and queue `shell.init`. It does not acknowledge that application code consumed initialization. The default deadline is ten seconds from mounting; configure `readyTimeout` to change it. Failure destroys the instance and rejects the promise.
 
@@ -82,9 +94,9 @@ firstIframe.remove();
 
 Each instance has a unique `windowId`. Kehto routes requests and replies by registered source window and manages per-window subscriptions. The instances share event data, relay connections, and the host's active account; they are not separate account sessions or private databases.
 
-Instances represent one document. Mounting into another iframe requires a new instance. Calling `mount` again with the same iframe is harmless. A subsequent document load destroys the instance; use a new instance for reloads. Keep iframe navigation under host control.
+Instances represent one document. Mounting into another iframe requires a new instance. Calling `mount` again with the same iframe is harmless. Kehto observes the mounted frame and revokes the instance when a subsequent document loads; use a new instance for reloads. Keep iframe navigation under host control.
 
-Kehto transport revocation also destroys the instance. Custom `onNappletMessage` and `onNappletRevoked` shell hooks remain available alongside the host's lifecycle handling.
+Kehto transport revocation also destroys the instance. Custom `onNappletMessage` and `onNappletRevoked` shell hooks remain available alongside the host's lifecycle handling. `onNappletRevoked` runs once for every instance that stops, including `instance.destroy()`, readiness timeouts, and `host.destroy()`, which report the reason `"host"`.
 
 ## Integration
 
