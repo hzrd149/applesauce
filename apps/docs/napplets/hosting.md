@@ -208,25 +208,37 @@ Delivery requires a live initialized instance and current recipient permissions.
 Pass Kehto's `permissions` hooks in `shell` to run every service on its approval-aware path. Each service plans its exact destinations (relays, Blossom servers, origins) first, and your prompt approves them before anything leaves the host:
 
 ```ts
+const ASK = new Set(["outbox.publish", "upload.upload", "link.open"]);
+
 const host = createKehtoHost(context, {
   services,
   shell: {
     permissions: {
-      prompt: async ({ missing }) =>
-        (await askUser(missing)) ? { effect: "allow", lifetime: "session" } : { effect: "deny", lifetime: "once" },
+      // Requirements the rule allows never reach the prompt
+      defaultDecision: (_request, missing) => (missing.some((r) => ASK.has(r.operation)) ? "ask" : "allow"),
+      // A session answer covers later requests for the same scope, including a refusal
+      prompt: async ({ missing }) => ({ effect: (await askUser(missing)) ? "allow" : "deny", lifetime: "session" }),
     },
   },
 });
 ```
 
-The host admits the domains each napplet was granted at mount and allows their interface access without asking, so prompts only cover real scopes such as relay origins, list identities, and links. Use `defaultDecision` to allow low-risk operations without a prompt. Clock, timer, and cancellation hooks default to the browser's.
+The host admits the domains each napplet was granted at mount and allows their interface access without asking, so prompts only cover real scopes such as relay origins, list identities, and links. Kehto applies `defaultDecision` to each requirement and only prompts for the ones it marks `"ask"`. Clock, timer, and cancellation hooks default to the browser's.
 
 Napplet relay hints need both `permissions` and `allowRelayHints: true`. Hints are added to the planned outbox relays, so a hinted publish still reaches the user's outboxes, and the prompt lists every relay origin before signing.
 
 - `context.approve` still runs when an approved operation signs. Remember the user's answer per napplet so one publish does not ask twice.
 - Planned uploads go only to the user's first Blossom server; mirroring would contact servers the prompt did not show.
-- `nostr:` resources resolve through the store's loaders; Blossom and HTTPS resources ask per origin.
+- `nostr:` resources resolve through the store's loaders without a network approval.
 - DM is unavailable with `permissions`: Kehto's DM relay planning has no recipients yet, so DM history, sends, and subscriptions are refused.
+
+#### Resource and Blossom approvals
+
+Every resource fetch checks `resource.bytes` for its exact URL, then `resource.network` for each server origin contacted. A `blossom:` fetch tries the napplet's `xs` hints, then the user's Blossom servers, then `fallbackBlossomServers`, checking each new origin and skipping refused ones.
+
+- Allow `resource.bytes` by rule. Its grants only match the same URL, so asking prompts once per image.
+- Allow `resource.network` unless the host must hide the user's IP from servers; a session grant then covers each origin once.
+- Uploads ask once per file, scoped to its content hash and the single destination origin.
 
 ### Lower-level integration
 
@@ -242,5 +254,6 @@ The host registers its message listener automatically; do not also register `hos
 - Call `host.destroy()` when its owner ends; repeated destruction is harmless
 - Let Kehto own attached service lifecycle callbacks; clean up separately owned resources yourself
 - Keep using the pool, store, signer, and cache after host destruction if other features need them
+- Answer refusals with a `session` lifetime; a `once` refusal asks again on the next matching request
 
 The [Napplet Loader example](https://applesauce.build/examples/#/example/napplet/loader) demonstrates approval prompts, theme changes, notifications, intent routing, persistent caches, and concurrent panes.
