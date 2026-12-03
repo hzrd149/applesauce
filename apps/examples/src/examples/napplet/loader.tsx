@@ -1,6 +1,6 @@
 /**
  * Run NIP-5D napplets with the kehto runtime, using applesauce as the cache-first data layer behind every NAP
- * @tags nip-5d, napplet, nip-44, nip-65, cache, outbox
+ * @tags nip-5d, napplet, nip-44, nip-65, cache, outbox, contextvm
  * @related napplet/browser, napplet/store, outbox/client-startup, cache/nostr-idb
  */
 import { getNappletCatalogId, openNappletArtifactCache, parseNappletManifest } from "@kehto/nip/5d";
@@ -27,6 +27,7 @@ import {
   type KehtoContext,
 } from "applesauce-extra/kehto";
 import { createKehtoHost, type KehtoNappletInstance } from "applesauce-extra/kehto/host";
+import { createKehtoCvmService } from "applesauce-extra/kehto/services/cvm";
 import { castEvent, castUser, Napplet, User } from "applesauce-common/casts";
 import {
   isValidNapplet,
@@ -78,6 +79,7 @@ const pubkey$ = new BehaviorSubject("");
 
 const FALLBACK_RELAYS = ["wss://relay.damus.io/", "wss://nos.lol/", "wss://relay.primal.net/"];
 const FALLBACK_BLOSSOM = ["https://blossom.primal.net/"];
+const CVM_RELAYS = ["wss://relay.contextvm.org/"];
 
 // ---- Prompts, toasts and panes: plain module state rendered by the UI below
 
@@ -219,6 +221,9 @@ const resource = createResourceService({
   },
 });
 
+// NAP-CVM: each napplet window talks to ContextVM servers with its own ephemeral key over the shared pool
+const cvm = createKehtoCvmService(kehtoContext, { defaultRelays: CVM_RELAYS });
+
 const host = createKehtoHost(kehtoContext, {
   cache: artifactCache,
   services: {
@@ -234,6 +239,7 @@ const host = createKehtoHost(kehtoContext, {
     intent,
     keys,
     resource,
+    cvm,
   },
 });
 
@@ -245,6 +251,7 @@ import.meta.hot?.dispose(() => {
   panes$.value.forEach(closeNapplet);
   themeObserver.disconnect();
   keys.destroy();
+  cvm.dispose();
   host.destroy();
 });
 

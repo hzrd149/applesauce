@@ -7,6 +7,7 @@ import type { RelayPool } from "applesauce-relay";
 import type { ISigner } from "applesauce-signers";
 import { BehaviorSubject, Subject } from "rxjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createKehtoCvmService } from "../../services/cvm.js";
 import { createKehtoHost, type KehtoHost } from "../index.js";
 
 const hosts: KehtoHost[] = [];
@@ -280,6 +281,30 @@ describe("browser napplet host", () => {
 
     expect(instance.environment?.services).toEqual([]);
     expect(instance.send({ type: "identity.changed", pubkey: "" })).toBe(true);
+  });
+
+  it("advertises the CVM service and routes napplet discovery through the shared pool", async () => {
+    const eventStore = new EventStore();
+    const pool = { req: vi.fn(() => new Subject()), publish: vi.fn(), close: vi.fn() };
+    const context = { eventStore, pool: pool as unknown as RelayPool, signer: new BehaviorSubject(undefined) };
+    const cvm = createKehtoCvmService(context, { defaultRelays: ["wss://cvm.example.com"] });
+    const { host } = createHost({ services: { cvm } });
+    const fixture = await artifact(`<html><body><script>
+      window.napplet.shell.onReady(() => window.napplet.cvm.discover().catch(() => {}));
+    </script></body></html>`);
+
+    const instance = await host.resolve(fixture.event, fixture);
+    instance.mount(frame());
+    await instance.whenReady();
+
+    expect(instance.environment?.services).toContain("cvm");
+    // Kehto's transport asks for ContextVM server announcements through the host's shared pool
+    await vi.waitFor(() =>
+      expect(pool.req).toHaveBeenCalledWith(
+        ["wss://cvm.example.com"],
+        [expect.objectContaining({ kinds: [11316, 11317] })],
+      ),
+    );
   });
 
   it("routes napplet messages to class-based services", async () => {
