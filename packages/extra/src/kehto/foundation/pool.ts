@@ -93,7 +93,7 @@ export function createKehtoRelayPool(
       subscribeThroughStore(context, relays, filters).pipe(
         concatMap((item) => (item === "EOSE" ? of(item) : decrypt(item))),
       ),
-    // Relay events cross the trust boundary in the store, so napplets only see verified, deduplicated instances.
+    // Adding to the store applies the app's configured verifier and dedupes, so napplets only see verified store instances.
     request: (relays, filters: Filter[]) =>
       context.pool.request(relays, filters).pipe(
         mapEventsToStore(context.eventStore),
