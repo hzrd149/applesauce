@@ -1,11 +1,14 @@
 /**
  * Run NIP-5D napplets with the kehto runtime, using applesauce as the cache-first data layer behind every NAP
- * @tags nip-5d, napplet, nip-44, nip-65, cache, outbox, contextvm
+ * @tags nip-5d, napplet, nip-44, nip-65, cache, outbox, contextvm, gamepad, config
  * @related napplet/browser, napplet/store, outbox/client-startup, cache/nostr-idb
  */
 import { getNappletCatalogId, openNappletArtifactCache, parseNappletManifest } from "@kehto/nip/5d";
 import {
+  browserGamepadOptions,
   createCatalogIntentResolver,
+  createConfigService,
+  createGamepadService,
   createIntentService,
   createKeysService,
   createLinkService,
@@ -13,6 +16,7 @@ import {
   createResourceService,
   createThemeService,
   manifestToIntentCatalogEntry,
+  type ConfigSettingsContext,
   type IntentDispatchParams,
 } from "@kehto/services";
 import {
@@ -114,6 +118,10 @@ type Pane = {
 const panes$ = new BehaviorSubject<Pane[]>([]);
 const paneFor = (windowId: string) => panes$.value.find((p) => p.windowId === windowId);
 
+// The settings form a napplet asked the host to open
+type Settings = { windowId: string; context: ConfigSettingsContext };
+const settings$ = new BehaviorSubject<Settings | null>(null);
+
 // ---- Signing approval
 
 // Signing grants are remembered per napplet artifact
@@ -185,6 +193,19 @@ const link = createLinkService({
 
 // ---- NAP-KEYS: napplets bind actions to chords, which fire while the host page has focus
 const keys = createKeysService();
+
+// ---- NAP-GAMEPAD: controller input goes to the focused napplet frame
+const gamepad = createGamepadService(
+  browserGamepadOptions(window, (target) => panes$.value.find((p) => p.instance.window === target)?.windowId),
+);
+
+// ---- NAP-CONFIG: kehto validates settings against the schema a napplet registers, stored per artifact as the NAP requires
+const configKey = (windowId: string) => `napplet-config:${grantKey(paneFor(windowId)!)}`;
+const config = createConfigService({
+  getValues: (windowId) => JSON.parse(localStorage.getItem(configKey(windowId)) ?? "{}"),
+  saveValues: (windowId, values) => localStorage.setItem(configKey(windowId), JSON.stringify(values)),
+  openSettings: (windowId, _section, context) => settings$.next({ windowId, context }),
+});
 
 // ---- NAP-RESOURCE: every byte is fetched and verified by the host
 
@@ -299,6 +320,8 @@ const host = createKehtoHost(kehtoContext, {
     keys,
     resource,
     cvm,
+    gamepad,
+    config: config.handler,
   },
 });
 
@@ -334,6 +357,7 @@ async function openNapplet(event: NostrEvent): Promise<Pane> {
 }
 
 function closeNapplet(pane: Pane) {
+  if (settings$.value?.windowId === pane.windowId) settings$.next(null);
   pane.instance.destroy();
   panes$.next(panes$.value.filter((current) => current !== pane));
   for (const prompt of prompts$.value.filter((current) => current.windowId === pane.windowId)) answer(prompt, false);
@@ -455,6 +479,112 @@ function NappletPane({ pane }: { pane: Pane }) {
   );
 }
 
+type Schema = ConfigSettingsContext["schema"];
+
+/** One input for a primitive schema property; nested objects and arrays are left to the napplet */
+function SettingField({
+  name,
+  schema,
+  value,
+  onChange,
+}: {
+  name: string;
+  schema: Schema;
+  value: unknown;
+  onChange: (value: unknown) => void;
+}) {
+  const label = <span className="label">{schema.title ?? name}</span>;
+  if (schema.enum)
+    return (
+      <label className="select w-full" title={schema.description}>
+        {label}
+        <select
+          value={String(value ?? "")}
+          onChange={(e) => onChange(schema.enum!.find((v) => String(v) === e.target.value))}
+        >
+          {schema.enum.map((option) => (
+            <option key={String(option)}>{String(option)}</option>
+          ))}
+        </select>
+      </label>
+    );
+  if (schema.type === "boolean")
+    return (
+      <label className="label gap-2" title={schema.description}>
+        <input
+          type="checkbox"
+          className="toggle"
+          checked={value === true}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+        {schema.title ?? name}
+      </label>
+    );
+  if (schema.type === "number" || schema.type === "integer")
+    return (
+      <label className="input w-full" title={schema.description}>
+        {label}
+        <input type="number" value={String(value ?? "")} onChange={(e) => onChange(e.target.valueAsNumber)} />
+      </label>
+    );
+  if (schema.type === "string")
+    return (
+      <label className="input w-full" title={schema.description}>
+        {label}
+        <input
+          type={schema["x-napplet-secret"] ? "password" : "text"}
+          value={String(value ?? "")}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      </label>
+    );
+  return null;
+}
+
+function SettingsDialog({ settings }: { settings: Settings }) {
+  const { context } = settings;
+  const [values, setValues] = useState(context.values);
+  const [error, setError] = useState<string>();
+  const order = (schema: Schema) => (schema["x-napplet-order"] as number | undefined) ?? Infinity;
+  const fields = Object.entries(context.schema.properties ?? {}).sort(([, a], [, b]) => order(a) - order(b));
+
+  // commit validates against the napplet's schema, saves, and pushes the new values to the napplet
+  const save = () => {
+    try {
+      context.commit(values);
+      settings$.next(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  return (
+    <dialog className="modal" open>
+      <div className="modal-box flex flex-col gap-2 border border-base-300">
+        <h3 className="font-semibold">{context.schema.title ?? title(paneFor(settings.windowId)!.napplet)}</h3>
+        {fields.map(([name, schema]) => (
+          <SettingField
+            key={name}
+            name={name}
+            schema={schema}
+            value={values[name]}
+            onChange={(value) => setValues({ ...values, [name]: value })}
+          />
+        ))}
+        {error && <p className="text-error">{error}</p>}
+        <div className="modal-action">
+          <button className="btn" onClick={() => settings$.next(null)}>
+            Cancel
+          </button>
+          <button className="btn btn-primary" onClick={save}>
+            Save
+          </button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
 function Account() {
   const pubkey = use$(pubkey$);
   const [login, setLogin] = useState(false);
@@ -511,6 +641,7 @@ export default function NappletLoader() {
   const [params] = useSearchParams();
   const pointer = params.get("pointer");
   const panes = use$(panes$) ?? [];
+  const settings = use$(settings$);
 
   // Cached manifests render immediately while the relay fills in new ones
   use$(
@@ -568,6 +699,7 @@ export default function NappletLoader() {
       </div>
 
       <Toasts />
+      {settings && <SettingsDialog key={settings.windowId} settings={settings} />}
     </div>
   );
 }
