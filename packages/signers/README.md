@@ -1,121 +1,45 @@
-# applesauce-signer
+# applesauce-signers
 
-A collection of signer classes for applesauce that are compatible with the [NIP-07](https://github.com/nostr-protocol/nips/blob/master/07.md) API.
+Signer classes with a common NIP-07 style interface for signing events and encrypting with NIP-04 and NIP-44. Pass any of them to event factories, accounts, or the action runner.
+
+## Installation
+
+```bash
+npm install applesauce-signers
+pnpm add applesauce-signers
+bun add applesauce-signers
+deno add npm:applesauce-signers
+```
+
+## Example
+
+```ts
+import { ExtensionSigner, NostrConnectSigner, PrivateKeySigner } from "applesauce-signers";
+
+// Browser extension (window.nostr)
+const extension = new ExtensionSigner();
+
+// Local key held in memory
+const local = new PrivateKeySigner();
+
+// NIP-46 remote signer over a relay pool
+NostrConnectSigner.pool = pool;
+const remote = await NostrConnectSigner.fromBunkerURI("bunker://...");
+
+const signed = await remote.signEvent(draft);
+```
+
+## Key exports
+
+- `ExtensionSigner` - NIP-07 browser extensions
+- `PrivateKeySigner` - a secret key held in memory
+- `PasswordSigner` - a NIP-49 password-encrypted key
+- `SeedWordsSigner` - a NIP-06 key derived from BIP-39 seed words
+- `NostrConnectSigner` / `NostrConnectProvider` - both sides of NIP-46 remote signing
+- `ReadonlySigner`, `AmberClipboardSigner`, `AndroidNativeSigner`, `SerialPortSigner` - read-only and device signers
 
 ## Documentation
 
-For detailed documentation and API reference, see:
-
-- [Signers Documentation](https://applesauce.build/signers/signers.html)
-- [Nostr Connect Documentation](https://applesauce.build/signers/nostr-connect.html)
-- [API Reference](https://applesauce.build/typedoc/modules/applesauce-signers.html)
-
-## Available Signers
-
-### Password Signer (NIP-49)
-
-A secure signer that encrypts private keys using [NIP-49](https://github.com/nostr-protocol/nips/blob/master/49.md).
-
-```ts
-// Create a new password signer
-const signer = new PasswordSigner();
-
-// Set up with a new key and password
-const randomBytes = new Uint8Array(64);
-window.crypto.getRandomValues(randomBytes);
-
-signer.key = randomBytes;
-signer.setPassword("your-password");
-
-// Unlock the signer when needed
-await signer.unlock("your-password");
-```
-
-### Simple Signer
-
-A basic signer that holds the secret key in memory with NIP-04 and NIP-44 encryption support.
-
-```ts
-// Create new signer with random key
-const signer = new PrivateKeySigner();
-
-// Or import existing key
-const key = new Uint8Array(32);
-window.crypto.getRandomValues(key);
-const signer = new PrivateKeySigner(key);
-```
-
-### Seed Words Signer (NIP-06)
-
-Derives a private key from validated BIP-39 seed words, with the same signing and encryption methods as `PrivateKeySigner`.
-
-```ts
-import { SeedWordsSigner } from "applesauce-signers/signers/seed-words-signer";
-import { wordlist } from "@scure/bip39/wordlists/english.js";
-
-const signer = SeedWordsSigner.fromWords(words, { wordlist, account: 0, passphrase: "" });
-const pubkey = await signer.getPublicKey();
-```
-
-The account defaults to `0` and the passphrase to an empty string. Import the required BIP-39 wordlist explicitly so unused languages stay out of the bundle.
-
-### Nostr Connect Signer (NIP-46)
-
-A client-side implementation for remote signing using [NIP-46](https://github.com/nostr-protocol/nips/blob/master/46.md).
-
-```ts
-// First, set up the required relay communication methods
-import { Observable } from "rxjs";
-
-// Define subscription method for receiving events
-const subscriptionMethod = (filters, relays) => {
-  return new Observable((observer) => {
-    // Create subscription to relays
-    const cleanup = subscribeToRelays(relays, filters, (event) => {
-      observer.next(event);
-    });
-    return () => cleanup();
-  });
-};
-
-// Define publish method for sending events
-const publishMethod = async (event, relays) => {
-  for (const relay of relays) await publishToRelay(relay, event);
-};
-
-// You can set these methods globally at app initialization
-NostrConnectSigner.subscriptionMethod = subscriptionMethod;
-NostrConnectSigner.publishMethod = publishMethod;
-
-// Now create and use the signer
-const signer = new NostrConnectSigner({
-  remote: "<remote signer pubkey>",
-  relays: ["wss://relay.example.com"],
-  // Or pass methods directly to the constructor
-  subscriptionMethod,
-  publishMethod,
-});
-
-// Create a connection URI for your app
-const uri = signer.getNostrConnectURI({
-  name: "My App",
-  url: "https://example.com",
-  permissions: NostrConnectSigner.buildSigningPermissions([0, 1, 3]),
-});
-
-// Connect using bunker URI
-const bunkerSigner = await NostrConnectSigner.fromBunkerURI("bunker://...your-uri-here...", {
-  permissions: NostrConnectSigner.buildSigningPermissions([0, 1, 3]),
-});
-
-// Import or export a complete NIP-46 client session
-const sessionSigner = await NostrConnectSigner.fromNbunksec("nbunksec1...");
-const encodedSession = sessionSigner.getNbunksec();
-```
-
-`nbunksec` values include the local client private key and should be handled like secrets.
-
-### Other Signers
-
-- **Serial Port Signer**: For hardware signing devices (Chrome browsers only)
-- **Amber Clipboard Signer**: Integration with Amber wallet's web API
+- [Signers guide](https://applesauce.build/creating/signers/signers)
+- [Nostr Connect guide](https://applesauce.build/creating/signers/nostr-connect)
+- [API reference](https://applesauce.build/typedoc/modules/applesauce-signers.html)

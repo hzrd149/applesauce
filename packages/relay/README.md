@@ -1,118 +1,43 @@
-# Applesauce Relay
+# applesauce-relay
 
-`applesauce-relay` is a nostr relay communication framework built on top of [RxJS](https://rxjs.dev/)
+An RxJS relay client for connecting to nostr relays, managing pools, and publishing events. It handles reconnection, resubscription, NIP-42 auth, NIP-45 counts, and NIP-77 negentropy sync.
 
 ## Installation
 
 ```bash
 npm install applesauce-relay
+pnpm add applesauce-relay
+bun add applesauce-relay
+deno add npm:applesauce-relay
 ```
 
-## Features
+## Example
 
-- [x] NIP-01 `REQ` and `EVENT` messages
-- [x] Relay pool and groups
-- [x] NIP-11 `auth_required` limitation
-- [ ] NIP-11 `max_subscriptions` limitation
-- [x] Client negentropy sync
-- [x] Reconnection backoff logic
-- [x] republish event on reconnect and auth-required
-- [x] Resubscribe on reconnect and auth-required
-- [x] NIP-45 COUNT
+```ts
+import { RelayPool, onlyEvents } from "applesauce-relay";
 
-## Examples
-
-Read the [documentation](https://applesauce.build/overview/relays.html) for more detailed explanation of all methods
-
-### Single Relay
-
-```typescript
-import { Relay } from "./relay";
-
-// Connect to a single relay
-const relay = new Relay("wss://relay.example.com");
-
-// Subscribe to events
-relay
-  .req({
-    kinds: [1],
-    limit: 10,
-  })
-  .subscribe((response) => {
-    if (response === "EOSE") {
-      console.log("End of stored events");
-    } else {
-      console.log("Received event:", response);
-    }
-  });
-
-// Publish an event
-const event = {
-  kind: 1,
-  content: "Hello Nostr!",
-  created_at: Math.floor(Date.now() / 1000),
-  tags: [],
-  // ... other required fields
-};
-
-const response = await relay.publish(event);
-console.log(`Published:`, response.ok);
-```
-
-### Relay Pool
-
-```typescript
-import { RelayPool } from "./pool";
-
-// Create a pool and connect to multiple relays
 const pool = new RelayPool();
-const relays = ["wss://relay1.example.com", "wss://relay2.example.com"];
+const relays = ["wss://relay.damus.io", "wss://nos.lol"];
 
-// Subscribe to events from multiple relays
+// Stream events into the event store
 pool
-  .req(relays, {
-    kinds: [1],
-    limit: 10,
-  })
-  .subscribe((response) => {
-    if (response === "EOSE") {
-      console.log("End of stored events");
-    } else {
-      console.log("Received event:", response);
-    }
-  });
+  .subscription(relays, { kinds: [1], limit: 20 })
+  .pipe(onlyEvents())
+  .subscribe((event) => eventStore.add(event));
 
-// Publish to multiple relays
-const responses = await pool.publish(relays, event);
-responses.forEach((response) => {
-  console.log(`Published to ${response.from}:`, response.ok);
-});
+// Publish a signed event
+const responses = await pool.publish(relays, signed);
 ```
 
-### Relay Group
+## Key exports
 
-```typescript
-import { RelayPool } from "./pool";
+- `RelayPool` - shared connections and multi-relay requests, subscriptions, and publishing
+- `Relay` - a single relay connection
+- `RelayGroup` - a fixed set of relays that deduplicates results
+- `applesauce-relay/operators` - operators such as `onlyEvents` and `completeOnEose`
+- `applesauce-relay/negentropy` - NIP-77 sync helpers
 
-const pool = new RelayPool();
-const relays = ["wss://relay1.example.com", "wss://relay2.example.com"];
+## Documentation
 
-// Create a group (automatically deduplicates events)
-const group = pool.group(relays);
-
-// Subscribe to events
-group
-  .req({
-    kinds: [1],
-    limit: 10,
-  })
-  .subscribe((response) => {
-    console.log("Received:", response);
-  });
-
-// Publish to all relays in group
-const responses = await group.publish(event);
-responses.forEach((response) => {
-  console.log(`Published to ${response.from}:`, response.ok);
-});
-```
+- [Relays guide](https://applesauce.build/loading/relays/package)
+- [API reference](https://applesauce.build/typedoc/modules/applesauce-relay.html)

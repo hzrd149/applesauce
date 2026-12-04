@@ -1,42 +1,36 @@
-# Applesauce Actions
+# applesauce-actions
 
-A collection of pre-built actions nostr clients can use. Built on top of `applesauce-core` and `applesauce-factory`.
-
-[Documentation](https://applesauce.build/typedoc/modules/applesauce-actions.html)
+Pre-built actions for common writes such as following users, bookmarking, muting, and updating lists. Actions read current state from the `EventStore`, build events with factories, sign them, and publish the results.
 
 ## Installation
 
 ```bash
 npm install applesauce-actions
+pnpm add applesauce-actions
+bun add applesauce-actions
+deno add npm:applesauce-actions
 ```
 
-## Overview
+## Example
 
-Actions are common pre-built async operations that apps can perform. They use:
-
-- `EventStore` for access to known nostr events
-- `EventFactory` to build and sign new nostr events
-- A `publish` method to publish or save the resulting events
-
-The package provides an `ActionRunner` class that combines these components into a single manager for easier action execution.
-
-## Basic Usage
-
-```typescript
+```ts
 import { ActionRunner } from "applesauce-actions";
 import { FollowUser } from "applesauce-actions/actions";
 
-async function publishEvent(event: NostrEvent) {
-  await relayPool.publish(event, ["wss://relay.example.com"]);
-}
+const publish = (event, relays) => pool.publish(relays ?? outboxRelays, event);
+const actions = new ActionRunner(eventStore, signer, publish);
 
-// Create an action hub with your event store, factory and publish method
-const hub = new ActionRunner(eventStore, eventFactory, publishEvent);
-
-// Example: Follow a user
-await hub
-  .exec(FollowUser, "3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d")
-  .forEach((event) => publishEvent(event));
+// Builds the new contact list, signs it, and publishes it
+await actions.run(FollowUser, pubkey);
 ```
 
-For more detailed documentation and examples, visit the [full documentation](https://applesauce.build/overview/actions.html).
+## Key exports
+
+- `ActionRunner` - runs actions with an event store, signer, and publish method
+- `applesauce-actions/actions` - built-in actions for contacts, bookmarks, mutes, pins, relay lists, and more
+
+## Documentation
+
+- [Action runner guide](https://applesauce.build/apps/actions/action-runner)
+- [Actions list](https://applesauce.build/apps/actions/actions)
+- [API reference](https://applesauce.build/typedoc/modules/applesauce-actions.html)

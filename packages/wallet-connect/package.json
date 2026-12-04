@@ -1,7 +1,7 @@
 {
   "name": "applesauce-wallet-connect",
   "version": "7.2.0",
-  "description": "",
+  "description": "NIP-47 Nostr Wallet Connect client and service for applesauce",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

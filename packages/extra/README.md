@@ -1,16 +1,31 @@
 # applesauce-extra
 
-A collection of optional modules that build on applesauce but don't belong in any of the core packages: messaging clients, third-party service integrations, spam filtering, and napplet hosting.
+Optional modules that build on applesauce but don't belong in the core packages: messaging clients, third-party service integrations, relay health, spam filtering, and napplet hosting. Each module has its own entry point, so importing one doesn't load the others or their optional dependencies.
 
 ## Installation
 
 ```bash
 npm install applesauce-extra
+pnpm add applesauce-extra
+bun add applesauce-extra
+deno add npm:applesauce-extra
 ```
 
-Each module has its own entry point, so importing one doesn't load the others or their optional dependencies.
+Some modules need optional peer dependencies, such as the `@kehto/*` packages for napplet hosting. Install them only when you use that module.
 
-## Modules
+## Example
+
+```ts
+import { WrappedMessagesClient } from "applesauce-extra/messages";
+
+const messages = new WrappedMessagesClient({ pubkey, signer, eventStore, pool });
+await messages.start();
+
+const chat = messages.conversation([alice, bob]);
+await chat.send({ content: "Hello" });
+```
+
+## Entry points
 
 | Entry point                                             | Description                                                                                 | Docs                                                                                       |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -24,10 +39,7 @@ Each module has its own entry point, so importing one doesn't load the others or
 | `applesauce-extra/nspam`                                | On-device [nspam](https://huggingface.co/barrydeen/nspam) reply-spam classifier             | [Spam Filtering](https://applesauce.build/features/moderation/spam-filtering)              |
 | `applesauce-extra/kehto`, `applesauce-extra/kehto/host` | Host Kehto napplets on your app's EventStore, RelayPool, and accounts                       | [Napplets](https://applesauce.build/napplets/)                                             |
 
-Some modules depend on optional peer dependencies (for example the `@kehto/*` packages for napplet hosting); install them only when you use that module.
-
 ## Documentation
 
-- [applesauce-extra overview](https://applesauce.build/extra/)
-- [API Reference](https://applesauce.build/typedoc/)
-- [Examples](https://applesauce.build/examples/)
+- [Extra overview](https://applesauce.build/extra/)
+- [API reference](https://applesauce.build/typedoc/modules/applesauce-extra.html)

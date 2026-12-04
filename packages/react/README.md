@@ -1,35 +1,37 @@
 # applesauce-react
 
-React hooks and providers for applesauce
+React bindings for applesauce. The `use$` hook subscribes a component to any observable from the event store, models, accounts, or wallets, and other hooks render parsed note content.
 
 ## Installation
 
 ```bash
 npm install applesauce-react
+pnpm add applesauce-react
+bun add applesauce-react
+deno add npm:applesauce-react
 ```
 
 ## Example
 
 ```tsx
-import { EventStore, Models } from "applesauce-core";
-import { EventStoreProvider } from "applesauce-react/providers";
-import { useEventModel } from "applesauce-react/hooks";
+import { use$ } from "applesauce-react/hooks";
 
-const eventStore = new EventStore();
+function ProfileName({ pubkey }: { pubkey: string }) {
+  // Re-renders when the profile changes; resubscribes when pubkey changes
+  const profile = use$(() => eventStore.profile(pubkey), [pubkey]);
 
-function UserName({ pubkey }) {
-  const profile = useEventModel(Models.ProfileModel, [pubkey]);
-
-  return <span>{profile.name || "loading..."}</span>;
-}
-
-function App() {
-  return (
-    <EventStoreProvider eventStore={eventStore}>
-      <h1>App</h1>
-
-      <UserName pubkey="82341f882b6eabcd2ba7f1ef90aad961cf074af15b9ef44a09f9d2a8fbfbe6a2" />
-    </EventStoreProvider>
-  );
+  return <span>{profile?.name ?? "Loading..."}</span>;
 }
 ```
+
+## Key exports
+
+- `use$` - subscribe to an observable or an observable factory with dependencies
+- `useRenderedContent` - render a NAST tree from [`applesauce-content`](../content/README.md) with your own components
+- `applesauce-react/providers` - optional context providers for the event store, accounts, and action runner
+
+## Documentation
+
+- [React guide](https://applesauce.build/apps/frameworks/react)
+- [Rendering content](https://applesauce.build/apps/content/react)
+- [API reference](https://applesauce.build/typedoc/modules/applesauce-react.html)

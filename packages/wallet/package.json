@@ -1,7 +1,7 @@
 {
   "name": "applesauce-wallet",
   "version": "7.1.1",
-  "description": "",
+  "description": "NIP-60 Cashu wallet and NIP-61 nutzaps for applesauce",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

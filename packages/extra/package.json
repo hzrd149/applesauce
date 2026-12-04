@@ -1,7 +1,7 @@
 {
   "name": "applesauce-extra",
   "version": "7.5.0",
-  "description": "",
+  "description": "Optional applesauce modules for messaging, third-party services, spam filtering, and napplet hosting",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

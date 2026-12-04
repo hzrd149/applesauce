@@ -1,20 +1,46 @@
 # applesauce-accounts
 
-A simple nostr account management system built on top of [applesauce-signers](https://applesauce.build/signers/installation.html)
+An account manager that stores multiple nostr accounts, tracks the active one, and serializes them for restore. Each account wraps a signer from [`applesauce-signers`](../signers/README.md).
 
-See [documentation](https://applesauce.build/signers/signers.html)
+## Installation
 
-## Seed Words Account
-
-Create a NIP-06 account from validated BIP-39 words with an explicitly imported wordlist:
-
-```ts
-import { SeedWordsAccount } from "applesauce-accounts/accounts/seed-words-account";
-import { wordlist } from "@scure/bip39/wordlists/english.js";
-
-const account = SeedWordsAccount.fromWords(words, { wordlist });
-manager.registerType(SeedWordsAccount);
-manager.addAccount(account);
+```bash
+npm install applesauce-accounts
+pnpm add applesauce-accounts
+bun add applesauce-accounts
+deno add npm:applesauce-accounts
 ```
 
-Register this optional account explicitly for restoration with `manager.fromJSON()`. Serialization stores the derived private key, ID, public key, and metadata; it does not retain the seed words or passphrase.
+## Example
+
+```ts
+import { AccountManager } from "applesauce-accounts";
+import { ExtensionAccount, registerCommonAccountTypes } from "applesauce-accounts/accounts";
+
+const manager = new AccountManager();
+registerCommonAccountTypes(manager);
+
+// Add and activate an account
+const account = await ExtensionAccount.fromExtension();
+manager.addAccount(account);
+manager.setActive(account);
+
+// manager.signer always signs with the active account
+const signed = await manager.signer.signEvent(draft);
+
+// Persist and restore
+const saved = manager.toJSON();
+manager.fromJSON(saved);
+```
+
+## Key exports
+
+- `AccountManager` - holds accounts, the active account, and a proxy `signer`
+- `applesauce-accounts/accounts` - account types for each signer, plus `registerCommonAccountTypes`
+
+`SeedWordsAccount` is optional: register it with `manager.registerType(SeedWordsAccount)` before restoring.
+
+## Documentation
+
+- [Accounts guide](https://applesauce.build/apps/accounts/manager)
+- [API reference](https://applesauce.build/typedoc/modules/applesauce-accounts.html)
