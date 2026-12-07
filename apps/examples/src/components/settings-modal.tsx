@@ -2,7 +2,8 @@ import { use$ } from "applesauce-react/hooks";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { relayTrust$, resetRelayTrust } from "../extra/verifier";
-import { DEFAULT_LOOKUP_RELAYS, lookupRelays$ } from "../settings";
+import { normalizeToPubkey } from "applesauce-core/helpers";
+import { DEFAULT_LOOKUP_RELAYS, DEFAULT_RELAY_MONITOR, lookupRelays$, relayMonitor$ } from "../settings";
 import RelayAddForm from "./add-relay-form";
 
 const pct = (n: number) => `${Math.round(n * 100)}%`;
@@ -52,6 +53,45 @@ function RelayTrustGraph() {
   );
 }
 
+/** Picks the NIP-66 monitor whose reports examples use to suggest relays */
+function RelayMonitorSetting() {
+  const monitor = use$(relayMonitor$);
+  const [input, setInput] = useState(monitor);
+  const pubkey = normalizeToPubkey(input.trim());
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <h4 className="font-semibold">Relay monitor</h4>
+        <button
+          className="btn btn-ghost"
+          onClick={() => {
+            relayMonitor$.next(DEFAULT_RELAY_MONITOR);
+            setInput(DEFAULT_RELAY_MONITOR);
+          }}
+        >
+          Reset
+        </button>
+      </div>
+      <div className="join w-full">
+        <input
+          className="input join-item flex-1 font-mono"
+          placeholder="npub or hex pubkey of a NIP-66 monitor"
+          value={input}
+          onChange={(event) => setInput(event.target.value)}
+        />
+        <button
+          className="btn join-item"
+          disabled={!pubkey || pubkey === monitor}
+          onClick={() => pubkey && relayMonitor$.next(pubkey)}
+        >
+          Save
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function SettingsModal({ onClose }: { onClose: () => void }) {
   const lookupRelays = use$(lookupRelays$);
 
@@ -89,6 +129,9 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
         </ul>
 
         <RelayAddForm onSubmit={addRelay} />
+
+        <div className="divider" />
+        <RelayMonitorSetting />
 
         <div className="divider" />
         <RelayTrustGraph />
