@@ -419,6 +419,25 @@ describe("logout", () => {
     await signer.logout({ timeout: 20 });
     await expect(pending).rejects.toThrow("Closed");
   });
+
+  it("should send the logout request for a session restored from storage", async () => {
+    await signer.close();
+    signer.isConnected = false;
+
+    await signer.logout({ timeout: 20 });
+
+    expect(subscriptionMethod).toHaveBeenCalled();
+    expect((await lastRequest()).method).toBe("logout");
+    expect(signer.listening).toBe(false);
+  });
+
+  it("should not send anything when the signer never paired with a remote signer", async () => {
+    const unpaired = new NostrConnectSigner({ relays, signer: client, subscriptionMethod, publishMethod });
+    publishMethod.mockClear();
+
+    await unpaired.logout({ timeout: 20 });
+    expect(publishMethod).not.toHaveBeenCalled();
+  });
 });
 
 describe("close", () => {

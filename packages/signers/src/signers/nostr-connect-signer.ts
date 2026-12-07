@@ -629,7 +629,10 @@ export class NostrConnectSigner implements ISigner {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     try {
-      if (this.isConnected && this.remote) {
+      // Sessions restored from storage are not connected until their first request, so open them to send the logout
+      if (this.remote || this.pubkey) {
+        await this.requireConnection();
+
         const { response } = await this.sendRequest(NostrConnectMethod.Logout, []);
 
         // Wait for the acknowledgement, but give up after the timeout since it's only a courtesy

@@ -48,6 +48,8 @@ export interface IAccountConstructor<
   Metadata extends unknown = any,
 > {
   readonly type: string;
+  /** Whether the serialized account holds an unencrypted secret key */
+  readonly plaintextKey?: boolean;
   new (pubkey: string, signer: Signer): IAccount<Signer, SignerData, Metadata>;
   fromJSON(json: SerializedAccount<SignerData, Metadata>): IAccount<Signer, SignerData, Metadata>;
 }

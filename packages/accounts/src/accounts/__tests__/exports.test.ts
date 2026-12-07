@@ -8,6 +8,7 @@ describe("exports", () => {
         "AmberClipboardAccount",
         "ExtensionAccount",
         "NostrConnectAccount",
+        "PasskeyAccount",
         "PasswordAccount",
         "PrivateKeyAccount",
         "ReadonlyAccount",

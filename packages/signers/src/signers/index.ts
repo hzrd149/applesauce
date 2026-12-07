@@ -3,6 +3,7 @@ export * from "./extension-signer.js";
 export * from "./nostr-connect-provider.js";
 export * from "./nostr-connect-signer.js";
 export * from "./password-signer.js";
+export * from "./passkey-signer.js";
 export * from "./readonly-signer.js";
 export * from "./serial-port-signer.js";
 export * from "./private-key-signer.js";

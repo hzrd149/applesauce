@@ -9,7 +9,7 @@ export class ExtensionAccount<Metadata extends unknown = unknown> extends BaseAc
     pubkey: string,
     override signer: ExtensionSigner,
   ) {
-    super(pubkey, signer || new ExtensionSigner());
+    super(pubkey, signer || new ExtensionSigner({ pubkey }));
   }
 
   toJSON() {
@@ -21,7 +21,7 @@ export class ExtensionAccount<Metadata extends unknown = unknown> extends BaseAc
   static fromJSON<Metadata extends unknown = unknown>(
     json: SerializedAccount<void, Metadata>,
   ): ExtensionAccount<Metadata> {
-    const account = new ExtensionAccount<Metadata>(json.pubkey, new ExtensionSigner());
+    const account = new ExtensionAccount<Metadata>(json.pubkey, new ExtensionSigner({ pubkey: json.pubkey }));
     return super.loadCommonFields(account, json);
   }
 

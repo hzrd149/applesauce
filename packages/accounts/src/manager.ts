@@ -4,6 +4,12 @@ import { BehaviorSubject } from "rxjs";
 import { IAccount, IAccountConstructor, SerializedAccount } from "./types.js";
 import { ProxySigner } from "./proxy-signer.js";
 
+/** Checks if an account's class marks its serialized form as holding an unencrypted secret key */
+function hasPlaintextKey(account: IAccount): boolean {
+  const AccountType = account.constructor as Partial<IAccountConstructor<ISigner>>;
+  return AccountType.plaintextKey === true;
+}
+
 export class AccountManager<Metadata extends unknown = any> {
   types = new Map<string, IAccountConstructor<any, any, Metadata>>();
 
@@ -22,6 +28,9 @@ export class AccountManager<Metadata extends unknown = any> {
 
   /** Disable request queueing for any accounts added to this manager */
   disableQueue?: boolean;
+
+  /** Whether {@link toJSON} and {@link fromJSON} include accounts that hold an unencrypted secret key (default true) */
+  persistPlaintextKeys = true;
 
   constructor() {
     this.signer = new ProxySigner(this.active$, "No active account");
@@ -144,6 +153,9 @@ export class AccountManager<Metadata extends unknown = any> {
     const accounts: SerializedAccount<any, Metadata>[] = [];
 
     for (const account of this.accounts) {
+      // Keep unencrypted keys in memory only when persisting them is disabled
+      if (!this.persistPlaintextKeys && hasPlaintextKey(account)) continue;
+
       try {
         accounts.push(account.toJSON());
       } catch (error) {
@@ -167,6 +179,9 @@ export class AccountManager<Metadata extends unknown = any> {
           if (!quite) throw new Error(`Missing account type ${json.type}`);
           else continue;
         }
+
+        // Drop previously saved unencrypted keys instead of restoring them
+        if (!this.persistPlaintextKeys && AccountType.plaintextKey) continue;
 
         const account = AccountType.fromJSON(json);
         this.addAccount(account);

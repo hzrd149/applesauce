@@ -6,16 +6,23 @@ describe("exports", () => {
     expect(Object.keys(exports).sort()).toMatchInlineSnapshot(`
       [
         "AmberClipboardSigner",
+        "DEFAULT_PASSKEY_DERIVATION",
         "ExtensionMissingError",
+        "ExtensionPubkeyMismatchError",
         "ExtensionSigner",
         "Helpers",
         "NostrConnectProvider",
         "NostrConnectSigner",
+        "PasskeyCancelledError",
+        "PasskeyMismatchError",
+        "PasskeyPrfUnsupportedError",
+        "PasskeySigner",
         "PasswordSigner",
         "PrivateKeySigner",
         "ReadonlySigner",
         "SerialPortSigner",
         "SimpleSigner",
+        "derivePasskeyKey",
         "getConnectionMethods",
       ]
     `);

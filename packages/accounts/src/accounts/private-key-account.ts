@@ -16,6 +16,9 @@ export class PrivateKeyAccount<Metadata extends unknown = unknown> extends BaseA
 > {
   static readonly type = "nsec";
 
+  /** The serialized account holds the unencrypted private key */
+  static readonly plaintextKey = true;
+
   toJSON(): SerializedAccount<PrivateKeyAccountSignerData, Metadata> {
     return super.saveCommonFields({
       signer: { key: bytesToHex(this.signer.key) },

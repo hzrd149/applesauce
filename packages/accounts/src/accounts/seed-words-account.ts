@@ -19,6 +19,9 @@ export class SeedWordsAccount<Metadata extends unknown = unknown> extends BaseAc
   /** The serialized account type */
   static readonly type = "seed-words";
 
+  /** The serialized account holds the unencrypted private key */
+  static readonly plaintextKey = true;
+
   /** Returns the account data with its derived key */
   toJSON(): SerializedAccount<SeedWordsAccountSignerData, Metadata> {
     return super.saveCommonFields({ signer: { key: bytesToHex(this.signer.key) } });

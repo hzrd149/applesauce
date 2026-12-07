@@ -108,8 +108,40 @@ const signer = new ExtensionSigner();
 const pubkey = await signer.getPublicKey();
 ```
 
+Use the live `ExtensionSigner.SUPPORTED` getter to check if an extension is injected without prompting the user.
+
+### Account switching
+
+Users can switch accounts inside the extension at any time, so each `ExtensionSigner` binds to one pubkey: the `pubkey` option or the first one the extension returns. `window.nostr.getPublicKey()` prompts the user, so the signer only calls it once to connect and returns the bound pubkey after that. `signEvent` throws `ExtensionPubkeyMismatchError` when the extension signs with a different key. Create a new signer (or `ExtensionAccount`) to follow the new account.
+
+> [!NOTE]
+> NIP-04/44 requests can't detect an account switch without prompting, so they go to whichever key the extension is using.
+
+```ts
+const signer = new ExtensionSigner({ pubkey: account.pubkey });
+```
+
+## Passkey Signer
+
+The [`PasskeySigner`](https://applesauce.build/typedoc/classes/applesauce-signers.PasskeySigner.html) derives a nostr key from a passkey's [WebAuthn PRF](https://w3c.github.io/webauthn/#prf-extension) secret. The key is only held in memory after an unlock, nothing secret is ever stored, and the same passkey always gives the same key.
+
+```ts
+import { PasskeySigner } from "applesauce-signers";
+
+// create a new passkey and identity
+const signer = await PasskeySigner.create("alice");
+
+// or sign in with an existing passkey for this site
+const signer = await PasskeySigner.fromPasskey();
+
+// restore a known passkey, it prompts for the passkey on the first request
+const signer = new PasskeySigner(credentialId, pubkey);
+```
+
+Call `unlock()` from a click handler, since some browsers only show the passkey prompt after a user gesture. Use `PasskeySigner.SUPPORTED` to check for WebAuthn before offering it. Passkeys without the PRF extension throw `PasskeyPrfUnsupportedError` on create or unlock.
+
 > [!WARNING]
-> `ExtensionSigner` requires `window.nostr` to be available. Check for support before use.
+> The `derivation` option decides every key. Keep the default or pick your own strings once and never change them, or users will get a different key from the same passkey.
 
 ## Readonly Signer
 

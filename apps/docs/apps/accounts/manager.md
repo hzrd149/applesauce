@@ -71,6 +71,15 @@ The account manager exposes two methods that can be used to persist accounts bet
 Depending on the account type, `toJSON` can include **raw private keys** (`PrivateKeyAccount`), bunker client keys and pairing secrets (`NostrConnectAccount`), seed words (`SeedWordsAccount`), or other bearer credentials. Anything you store with it is readable by any script running on the page (XSS, shared browser profiles, synced/unencrypted backups). Prefer [PasswordAccount](https://applesauce.build/typedoc/classes/applesauce-accounts.Accounts.PasswordAccount.html) — which stores an NIP-49-encrypted key — or encrypt the serialized JSON yourself before writing it to storage.
 :::
 
+Set `persistPlaintextKeys` to `false` to keep `PrivateKeyAccount` and `SeedWordsAccount` in memory only. `toJSON` leaves them out and `fromJSON` drops any that were saved before, so users sign in again after a reload:
+
+```ts
+const manager = new AccountManager();
+manager.persistPlaintextKeys = false;
+```
+
+Custom account types opt in by setting `static readonly plaintextKey = true`.
+
 ```ts
 import { AccountManager } from "applesauce-accounts";
 import { registerCommonAccountTypes } from "applesauce-accounts/accounts";
