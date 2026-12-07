@@ -31,6 +31,8 @@ import {
   generateSecretKey,
   getDisplayName,
   getURLHostname,
+  isSafeRelayURL,
+  normalizeURL,
   normalizeToPubkey,
   type NostrEvent,
   unixNow,
@@ -46,6 +48,7 @@ import {
   NostrConnectSigner,
   PasskeySigner,
   PasswordSigner,
+  PrivateKeySigner,
   SerialPortSigner,
 } from "applesauce-signers";
 import jsQR from "jsqr";
@@ -55,15 +58,21 @@ import {
   auditTime,
   catchError,
   combineLatest,
+  concat,
   defer,
   endWith,
+  filter,
+  from,
   ignoreElements,
   map,
+  mergeMap,
   Observable,
   of,
   startWith,
   switchMap,
+  take,
   throwError,
+  throwIfEmpty,
   timeout,
 } from "rxjs";
 
@@ -73,6 +82,12 @@ import { verifyEvent } from "../../extra/verifier";
 import { lookupRelays$, NIP66_RELAYS, relayMonitor$ } from "../../settings";
 
 const FALLBACK_RELAYS = ["wss://relay.ditto.pub/", "wss://relay.primal.net/", "wss://relay.damus.io/"];
+// The NIP-46 request and response kind
+const NOSTR_CONNECT_KIND = 24133;
+
+// Shown in the relay select to open the custom relay field
+const CUSTOM_RELAY = "custom";
+
 // Used until the monitor's reports load, or when it has none
 const FALLBACK_PAIRING_RELAYS = ["wss://bucket.coracle.social/", "wss://offchain.pub/", "wss://relay.nip46.com/"];
 
@@ -214,24 +229,64 @@ function signIn(account: IAccount) {
   manager.setActive(account);
 }
 
-/** Starts a nostrconnect:// pairing on a relay, signs in when the remote signer answers, and closes on unsubscribe */
-function pairing$(relay: string) {
-  return new Observable<{ uri?: string; error?: string }>((subscriber) => {
-    let signer: NostrConnectSigner;
-    let uri: string;
-    try {
-      signer = new NostrConnectSigner({ pool, relays: [relay] });
-      uri = signer.getNostrConnectURI({ name: "Applesauce examples" });
-    } catch (error) {
-      // Report setup failures as state instead of erroring the stream, use$ would rethrow it into the UI
-      subscriber.next({ error: errorMessage(error) });
-      return;
-    }
+// How long a relay gets to deliver the test event before it is considered unusable for pairing
+const RELAY_CHECK_TIMEOUT = 6_000;
 
+type PairingState =
+  { status: "checking" } | { status: "failed"; error: string } | { status: "ready"; uri: string; error?: string };
+
+/** Checks a relay delivers NIP-46 events by publishing one to a throwaway key and waiting for it to come back */
+function checkPairingRelay$(url: string): Observable<never> {
+  return defer(async () => {
+    const probe = new PrivateKeySigner();
+    const pubkey = await probe.getPublicKey();
+    const event = await probe.signEvent({
+      kind: NOSTR_CONNECT_KIND,
+      content: "relay check",
+      tags: [["p", pubkey]],
+      created_at: unixNow(),
+    });
+
+    return { pubkey, event };
+  }).pipe(
+    switchMap(({ pubkey, event }) => {
+      const relay = pool.relay(url);
+
+      return relay.subscription({ kinds: [NOSTR_CONNECT_KIND], "#p": [pubkey] }, { reconnect: false }).pipe(
+        // Publish once the relay is listening, and turn a rejection such as auth-required into the error
+        mergeMap((message) => {
+          if (message !== "EOSE") return of(message);
+
+          return from(relay.publish(event)).pipe(
+            map((response) => {
+              if (!response.ok) throw new Error(response.message || "rejected the test event");
+              return null;
+            }),
+          );
+        }),
+        filter((message) => message !== null && message.id === event.id),
+        take(1),
+        // The subscription completes instead of erroring when the connection closes, which is still a failure
+        throwIfEmpty(() => new Error("closed the connection before delivering a test event")),
+      );
+    }),
+    timeout({
+      first: RELAY_CHECK_TIMEOUT,
+      with: () => throwError(() => new Error("did not deliver a test event in time")),
+    }),
+    ignoreElements(),
+  );
+}
+
+/** Starts a nostrconnect:// pairing on a relay, signs in when the remote signer answers, and closes on unsubscribe */
+function startPairing$(relay: string) {
+  return new Observable<PairingState>((subscriber) => {
+    const signer = new NostrConnectSigner({ pool, relays: [relay] });
+    const uri = signer.getNostrConnectURI({ name: "Applesauce examples" });
     const controller = new AbortController();
     let paired = false;
 
-    subscriber.next({ uri });
+    subscriber.next({ status: "ready", uri });
 
     signer
       .waitForSigner(controller.signal)
@@ -242,7 +297,7 @@ function pairing$(relay: string) {
         subscriber.complete();
       })
       .catch((error) => {
-        if (!controller.signal.aborted) subscriber.next({ uri, error: errorMessage(error) });
+        if (!controller.signal.aborted) subscriber.next({ status: "ready", uri, error: errorMessage(error) });
       });
 
     return () => {
@@ -251,6 +306,26 @@ function pairing$(relay: string) {
       if (!paired) void signer.close();
     };
   });
+}
+
+/** Checks the relay, then shows a pairing code on it, a failed check replaces the code with an error */
+function pairing$(relay: string): Observable<PairingState> {
+  return concat(checkPairingRelay$(relay), startPairing$(relay)).pipe(
+    startWith<PairingState>({ status: "checking" }),
+    // Errors become state since use$ would rethrow them into the UI
+    catchError((error) => of<PairingState>({ status: "failed", error: errorMessage(error) })),
+  );
+}
+
+/**
+ * Parses a relay address typed by the user, adding wss:// when it is missing
+ * @throws if the address is not a websocket URL with a real host
+ */
+function parseRelayURL(input: string): string {
+  const address = /^wss?:\/\//.test(input) ? input : `wss://${input}`;
+  if (!isSafeRelayURL(address)) throw new Error("Invalid relay address");
+
+  return normalizeURL(address);
 }
 
 type RelaySuggestion = { url: string; rtt: number; nip46: boolean };
@@ -466,11 +541,34 @@ function BunkerScanner({ onScan }: { onScan: (uri: string) => void }) {
 
 function RemoteView() {
   const [relay, setRelay] = useState(FALLBACK_PAIRING_RELAYS[0]);
+  const [customRelays, setCustomRelays] = useState<string[]>([]);
+  const [editingRelay, setEditingRelay] = useState(false);
+  const [relayInput, setRelayInput] = useState("");
+  const [relayInputError, setRelayInputError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const signerRelays = use$(signerRelays$);
   const [bunkerUri, setBunkerUri] = useState("");
   const [scanning, setScanning] = useState(false);
   const { busy, error, run } = useAction();
-  const pairing = use$(() => pairing$(relay), [relay]);
+  const pairing = use$(() => pairing$(relay), [relay, attempt]);
+
+  const chooseRelay = (value: string) => {
+    setEditingRelay(value === CUSTOM_RELAY);
+    if (value !== CUSTOM_RELAY) setRelay(value);
+  };
+
+  const applyCustomRelay = () => {
+    try {
+      const url = parseRelayURL(relayInput.trim());
+      if (!customRelays.includes(url)) setCustomRelays([...customRelays, url]);
+      setRelay(url);
+      setEditingRelay(false);
+      setRelayInput("");
+      setRelayInputError(null);
+    } catch {
+      setRelayInputError("That is not a relay address, try relay.example.com");
+    }
+  };
 
   const connect = useCallback(
     (uri: string) =>
@@ -494,19 +592,29 @@ function RemoteView() {
     <div className="flex flex-wrap gap-8">
       <div className="w-60 shrink-0 space-y-2">
         <h3 className="font-semibold">Scan with your signer app</h3>
-        {pairing?.uri ? (
+        {pairing?.status === "ready" ? (
           <a href={pairing.uri} title="Open in your signer app">
             <QRCode value={pairing.uri} size={240} className="border border-base-300 bg-white" />
           </a>
+        ) : pairing?.status === "failed" ? (
+          <div className="w-60 h-60 flex flex-col items-center justify-center gap-3 p-4 border border-error text-center">
+            <span className="font-semibold">{getURLHostname(relay)} can't be used for pairing</span>
+            <span className="text-sm text-error break-words">{pairing.error}</span>
+            <span className="text-sm text-base-content/60">Pick or enter another relay</span>
+            <button className="btn" onClick={() => setAttempt(attempt + 1)}>
+              Try again
+            </button>
+          </div>
         ) : (
-          <div className="w-60 h-60 flex items-center justify-center border border-base-300">
+          <div className="w-60 h-60 flex flex-col items-center justify-center gap-2 border border-base-300">
             <span className="loading loading-spinner" />
+            <span className="text-sm text-base-content/60">Checking {getURLHostname(relay)}…</span>
           </div>
         )}
         <select
           className="select w-full"
-          value={relay}
-          onChange={(event) => setRelay(event.target.value)}
+          value={editingRelay ? CUSTOM_RELAY : relay}
+          onChange={(event) => chooseRelay(event.target.value)}
           title="The relay your signer answers on, suggested from your relay monitor's NIP-66 reports"
         >
           <optgroup label="Defaults">
@@ -516,6 +624,15 @@ function RemoteView() {
               </option>
             ))}
           </optgroup>
+          {customRelays.length > 0 && (
+            <optgroup label="Your relays">
+              {customRelays.map((url) => (
+                <option key={url} value={url}>
+                  {getURLHostname(url)}
+                </option>
+              ))}
+            </optgroup>
+          )}
           <optgroup label={signerRelays?.loading ? "Loading monitor reports…" : "From your relay monitor"}>
             {signerRelays?.relays
               ?.filter((suggestion) => !FALLBACK_PAIRING_RELAYS.includes(suggestion.url))
@@ -525,8 +642,25 @@ function RemoteView() {
                 </option>
               ))}
           </optgroup>
+          <option value={CUSTOM_RELAY}>Enter another relay…</option>
         </select>
-        <ErrorLine error={pairing?.error ?? null} />
+        {editingRelay && (
+          <div className="join w-full">
+            <input
+              className="input join-item flex-1 min-w-0"
+              placeholder="relay.example.com"
+              autoFocus
+              value={relayInput}
+              onChange={(event) => setRelayInput(event.target.value)}
+              onKeyDown={onEnter(applyCustomRelay)}
+            />
+            <button className="btn join-item" disabled={!relayInput.trim()} onClick={applyCustomRelay}>
+              Use
+            </button>
+          </div>
+        )}
+        <ErrorLine error={relayInputError} />
+        {pairing?.status === "ready" && <ErrorLine error={pairing.error ?? null} />}
         <ErrorLine error={signerRelays?.error ?? null} />
       </div>
 
