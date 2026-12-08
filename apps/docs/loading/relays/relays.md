@@ -249,6 +249,17 @@ setTimeout(() => {
 }, 5000);
 ```
 
+## AND Tag Filters
+
+Filters can use [NIP-91](https://github.com/nostr-protocol/nips/pull/2252) `&` tags to require every value, and they work with any relay. Before sending a `REQ`, `COUNT` or `NEG-OPEN`, `Relay` copies each `&` value into the matching `#` tag. Relays without NIP-91 then return a superset, and relays with NIP-91 ignore the copied values.
+
+```ts
+relay.req({ kinds: [1], "&t": ["meme", "cat"] });
+// Sent as: { kinds: [1], "&t": ["meme", "cat"], "#t": ["meme", "cat"] }
+```
+
+`req`, `request`, `subscription` and `sync` drop events that do not match the `&` tags. A `COUNT` cannot be filtered, so relays without NIP-91 count the `#` superset.
+
 ## Protocol Features
 
 - [Authentication](./authentication) - respond to auth challenges and `auth-required:` refusals

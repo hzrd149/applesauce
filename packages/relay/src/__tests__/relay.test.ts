@@ -4577,3 +4577,102 @@ describe("NIP-11 information cache", () => {
     expect(cache.set).toHaveBeenCalledWith("wss://relay.example.com/", document, DEFAULT_INFORMATION_CACHE_MS);
   });
 });
+
+describe("NIP-91 AND tag filters", () => {
+  const user = new FakeUser();
+
+  it("should send AND tag values as OR tag values in REQ", async () => {
+    subscribeSpyTo(relay.req({ kinds: [1], "&t": ["meme", "cat"], "#t": ["black"] }, { id: "sub1" }));
+
+    await expect(server).toReceiveMessage([
+      "REQ",
+      "sub1",
+      { kinds: [1], "&t": ["meme", "cat"], "#t": ["black", "meme", "cat"] },
+    ]);
+  });
+
+  it("should not change filters without AND tags", async () => {
+    subscribeSpyTo(relay.req({ kinds: [1], "#t": ["meme"] }, { id: "sub1" }));
+
+    await expect(server).toReceiveMessage(["REQ", "sub1", { kinds: [1], "#t": ["meme"] }]);
+  });
+
+  it("should drop events that do not match the AND tags", async () => {
+    const both = user.note("both", {
+      tags: [
+        ["t", "meme"],
+        ["t", "cat"],
+      ],
+    });
+    const one = user.note("one", { tags: [["t", "meme"]] });
+
+    const spy = subscribeSpyTo(relay.req({ kinds: [1], "&t": ["meme", "cat"] }, { id: "sub1" }));
+    await server.connected;
+    await expect(server).toReceiveMessage([
+      "REQ",
+      "sub1",
+      { kinds: [1], "&t": ["meme", "cat"], "#t": ["meme", "cat"] },
+    ]);
+
+    // A relay without NIP-91 returns every event matching the OR tags
+    server.send(["EVENT", "sub1", one]);
+    server.send(["EVENT", "sub1", both]);
+    server.send(["EOSE", "sub1"]);
+
+    const ids = spy.getValues().flatMap((message) => (message.type === "EVENT" ? [message.event.id] : []));
+    expect(ids).toEqual([both.id]);
+    expect(spy.getValues().some((message) => message.type === "EOSE")).toBe(true);
+  });
+
+  it("should keep events matching another filter without AND tags", async () => {
+    const one = user.note("one", { tags: [["t", "meme"]] });
+    const article = user.event({ kind: 30023, tags: [["t", "meme"]] });
+
+    const spy = subscribeSpyTo(relay.req([{ kinds: [1] }, { kinds: [30023], "&t": ["meme", "cat"] }], { id: "sub1" }));
+    await server.connected;
+    await expect(server).toReceiveMessage([
+      "REQ",
+      "sub1",
+      { kinds: [1] },
+      { kinds: [30023], "&t": ["meme", "cat"], "#t": ["meme", "cat"] },
+    ]);
+
+    server.send(["EVENT", "sub1", one]);
+    server.send(["EVENT", "sub1", article]);
+    server.send(["EOSE", "sub1"]);
+
+    // The note matches the plain filter, the article only matches the AND filter's OR superset
+    const ids = spy.getValues().flatMap((message) => (message.type === "EVENT" ? [message.event.id] : []));
+    expect(ids).toEqual([one.id]);
+  });
+
+  it("should send AND tag values as OR tag values in NEG-OPEN", async () => {
+    const spy = subscribeSpyTo(relay.negentropy([], { "&t": ["meme"] }), { expectErrors: true });
+    await server.connected;
+
+    const open = (await server.nextMessage) as any[];
+    expect(open[0]).toBe("NEG-OPEN");
+    expect(open[2]).toEqual({ "&t": ["meme"], "#t": ["meme"] });
+
+    server.send(["NEG-ERR", open[1], "test done"]);
+    await spy.onError();
+  });
+
+  it("should not send AND tags when requesting sync events by id", async () => {
+    vi.spyOn(relay, "negentropy").mockReturnValue(of({ have: [], need: [mockEvent.id] }));
+    const req = vi.spyOn(relay, "req").mockReturnValue(of({ type: "EOSE" as const, from: relay.url, id: "sync" }));
+
+    const spy = subscribeSpyTo(
+      relay.sync([], { kinds: [1], "&t": ["meme"] }, SyncDirection.RECEIVE, { receiveFilter: true }),
+    );
+    await spy.onComplete();
+
+    expect(req.mock.calls[0][0]).toEqual({ kinds: [1], ids: [mockEvent.id] });
+  });
+
+  it("should send AND tag values as OR tag values in COUNT", async () => {
+    subscribeSpyTo(relay.count({ "&t": ["meme"] }, "count1"), { expectErrors: true });
+
+    await expect(server).toReceiveMessage(["COUNT", "count1", { "&t": ["meme"], "#t": ["meme"] }]);
+  });
+});

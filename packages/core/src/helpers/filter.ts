@@ -99,6 +99,42 @@ export function matchFilter<E extends StoreEvent = NostrEvent>(filter: Filter, e
   return true;
 }
 
+/** Checks if a filter has any NIP-91 AND tag values */
+export function hasAndTags(filter: Filter): boolean {
+  for (const key of Object.keys(filter)) {
+    if (key[0] === "&" && filter[key as `&${string}`]?.length) return true;
+  }
+
+  return false;
+}
+
+/**
+ * Returns a filter where every NIP-91 AND tag value is also an OR tag value, so relays without NIP-91 return a superset
+ * @note Returns the same filter when nothing needs to be added, and matches the same events as the original filter
+ * @see https://github.com/nostr-protocol/nips/pull/2252
+ */
+export function addAndTagsToOrTags(filter: Filter): Filter {
+  let expanded: Filter | undefined;
+
+  for (const key of Object.keys(filter)) {
+    if (key[0] !== "&") continue;
+
+    const andValues = filter[key as `&${string}`];
+    if (!andValues?.length) continue;
+
+    const orKey = `#${key.slice(1)}` as `#${string}`;
+    const orValues = (expanded ?? filter)[orKey] ?? [];
+    const missing = new Set(andValues.filter((value) => !orValues.includes(value)));
+    if (missing.size === 0) continue;
+
+    // Copy the filter once, and never mutate the caller's filter or tag arrays
+    expanded ??= { ...filter };
+    expanded[orKey] = [...orValues, ...missing];
+  }
+
+  return expanded ?? filter;
+}
+
 /** Copied from nostr-tools and modified to use {@link matchFilter} */
 export function matchFilters<E extends StoreEvent = NostrEvent>(filters: Filter[], event: E): boolean {
   for (let i = 0; i < filters.length; i++) {

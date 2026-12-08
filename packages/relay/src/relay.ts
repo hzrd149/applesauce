@@ -1,7 +1,7 @@
 import { logger } from "applesauce-core";
 import { addSeenRelay } from "applesauce-core/helpers/relays";
 import { kinds, KnownEvent, NostrEvent } from "applesauce-core/helpers/event";
-import { Filter } from "applesauce-core/helpers/filter";
+import { addAndTagsToOrTags, compileFilter, compileFilters, Filter, hasAndTags } from "applesauce-core/helpers/filter";
 import { ensureHttpURL, normalizeURL } from "applesauce-core/helpers/url";
 import { mapEventsToStore } from "applesauce-core/observable";
 import { nanoid } from "nanoid";
@@ -311,6 +311,12 @@ function buildReceiveFilter(syncFilter: Filter, receiveFilter: SyncReceiveFilter
 
   // A limit would cap the batch below its id count, and the batch's own ids always win
   const { limit: _limit, ids: _ids, ...fields } = selectors;
+
+  // NIP-91 AND tags only narrow the batch, and sync checks them itself so dropped events still count as received
+  for (const key of Object.keys(fields)) {
+    if (key[0] === "&") delete fields[key as `&${string}`];
+  }
+
   return { ...fields, ids };
 }
 
@@ -1206,9 +1212,12 @@ export class Relay {
       // reset timing — the fix for CR-02's "REQ never written to the socket at all" symptom.
       const control = input.pipe(
         // Send the filters when they change
-        map((filters) => {
+        map((requested) => {
           // Reset closed flag on each new REQ (resubscribe cycles within this attempt)
           relayClosedSub = false;
+
+          // NIP-91: AND tag values are also sent as OR tag values so relays without NIP-91 return a superset
+          const filters = requested.map(addAndTagsToOrTags);
           this.socket.next(["REQ", id, ...filters]);
           // Add to tracking when REQ is sent
           this.reqs$.set(id, filters);
@@ -1222,12 +1231,18 @@ export class Relay {
           this.reqs$.delete(id);
         }),
         // Once filters have been sent, switch to listening for messages
-        switchMap((openMessage) =>
-          messages.pipe(
+        switchMap((openMessage) => {
+          // NIP-91: relays without AND support return the OR superset, so drop events that miss the AND tags
+          const matcher = openMessage.filters.some(hasAndTags) ? compileFilters(openMessage.filters) : undefined;
+          const received = matcher
+            ? messages.pipe(filter((message) => message.type !== "EVENT" || matcher(message.event)))
+            : messages;
+
+          return received.pipe(
             // Pass along the OPEN message for listeners
             startWith(openMessage),
-          ),
-        ),
+          );
+        }),
       );
 
       // Start the watch tower with this attempt's observables. Deliberately NOT share()'d here (CR-02):
@@ -1275,7 +1290,10 @@ export class Relay {
   }
 
   /** Creates a one-shot NIP-45 COUNT request that emits a single response */
-  count(filters: Filter | Filter[], id = nanoid(), opts?: RelayCountOptions): Observable<RelayCountResponse> {
+  count(requested: Filter | Filter[], id = nanoid(), opts?: RelayCountOptions): Observable<RelayCountResponse> {
+    // NIP-91: AND tag values are also sent as OR tag values, relays without NIP-91 will count the OR superset
+    const filters = (Array.isArray(requested) ? requested : [requested]).map(addAndTagsToOrTags);
+
     // D-04: count owns both the auth operator and its own clock in this one method, unlike
     // request()/req() — nothing needs threading via AUTH_PHASE_GATE. Call-scoped: one gate spans every
     // attempt of this count() call, which is what lets suspendableTimeout suspend its clock across
@@ -1287,7 +1305,7 @@ export class Relay {
     const describeRequest = (): RelayAuthWireRequest => ({
       verb: "COUNT",
       id,
-      filters: Array.isArray(filters) ? filters : [filters],
+      filters,
     });
 
     // D-04/D-09: the shared auth-retry operator drives the whole read auth phase. RAUTH-02: no
@@ -1346,7 +1364,7 @@ export class Relay {
       const control = defer(() => {
         // Send the COUNT message when subscription starts
         opts?.onSent?.();
-        this.socket.next(Array.isArray(filters) ? ["COUNT", id, ...filters] : ["COUNT", id, filters]);
+        this.socket.next(["COUNT", id, ...filters]);
 
         return messages;
       });
@@ -1554,7 +1572,8 @@ export class Relay {
       if ((await this.getSupported())?.includes(77) === false) throw new Error("Relay does not support NIP-77");
       return Array.isArray(store) ? buildStorageVector(store) : buildStorageFromFilter(store, filter);
     }).pipe(
-      switchMap((storage) => negentropySync(storage, this.socket, filter, { ...opts, id })),
+      // NIP-91: AND tag values are also sent as OR tag values so relays without NIP-91 reconcile a superset
+      switchMap((storage) => negentropySync(storage, this.socket, addAndTagsToOrTags(filter), { ...opts, id })),
       catchError((error) => {
         if (error instanceof Error && error.name === "NegentropyError") {
           const parsed = parseClosedError(error.message);
@@ -1916,6 +1935,9 @@ export class Relay {
         ),
       );
 
+    // NIP-91: relays without AND support reconcile the OR superset, so their extra events must not reach the store
+    const syncMatcher = hasAndTags(filters) ? compileFilter(filters) : undefined;
+
     // One RECEIVE transfer: request a batch of events the local store is missing and report what came back
     const receiveTask = (ids: string[]): Observable<SyncMessage> =>
       // Defer so every subscription requests the batch under its own id and tracks its own arrivals
@@ -1936,6 +1958,8 @@ export class Relay {
           map((message) => message.event),
           // Remember which ids arrived so the ones a capped relay dropped can be requested again
           tap((event) => received.add(event.id)),
+          // Drop events outside the sync filter's AND tags
+          syncMatcher ? filter((event) => syncMatcher(event)) : identity,
           // Write it to the caller's store as it arrives, rather than batching until EOSE
           toStore,
           // Restate it as the outcome message the caller sees
@@ -1958,7 +1982,7 @@ export class Relay {
       return this.negentropy(store, filters, { id }).pipe(
         // Run an auth phase if the relay refuses the negotiation, then reopen it under the same id
         syncAuth<NegentropyRound>(
-          () => ({ verb: "NEG-OPEN", id, filter: filters }),
+          () => ({ verb: "NEG-OPEN", id, filter: addAndTagsToOrTags(filters) }),
           () => true,
         ),
       );
