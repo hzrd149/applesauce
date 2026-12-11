@@ -34,13 +34,7 @@ import type { ISigner } from "applesauce-signers";
 import { multiServerUpload } from "blossom-client-sdk/actions/multi-server";
 import { createUploadAuth } from "blossom-client-sdk/auth";
 import { PanelLeft, PanelRight, Paperclip, X } from "lucide-react";
-import {
-  APP_KEYS_EVENT_KIND,
-  AppKeys as NdrAppKeys,
-  isAppKeysEvent,
-  type PreparedRegistration,
-  type StorageAdapter,
-} from "nostr-double-ratchet";
+import { APP_KEYS_EVENT_KIND, AppKeys as NdrAppKeys, isAppKeysEvent, type StorageAdapter } from "nostr-double-ratchet";
 import { type ClipboardEvent, type ReactNode, useCallback, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import {
@@ -374,7 +368,7 @@ function useAction() {
 function ThisDevice({ client }: { client: NdrMessagesClient }) {
   const state = use$(client.state$);
   const [label, setLabel] = useState("This browser");
-  const [prepared, setPrepared] = useState<PreparedRegistration>();
+  const [prepared, setPrepared] = useState<Awaited<ReturnType<typeof client.prepareRegistration>>>();
   const { busy, error, run } = useAction();
 
   const registered = !!state?.isCurrentDeviceRegistered;
