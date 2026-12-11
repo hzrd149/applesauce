@@ -251,14 +251,14 @@ setTimeout(() => {
 
 ## AND Tag Filters
 
-Filters can use [NIP-91](https://github.com/nostr-protocol/nips/pull/2252) `&` tags to require every value, and they work with any relay. Before sending a `REQ`, `COUNT` or `NEG-OPEN`, `Relay` copies each `&` value into the matching `#` tag. Relays without NIP-91 then return a superset, and relays with NIP-91 ignore the copied values.
+Filters can use [NIP-91](https://github.com/nostr-protocol/nips/pull/2252) `&` tags to require every value, and they work with any relay. For compatibility, the relay client keeps existing `#` constraints and supplies the first required value when the corresponding `#` filter has no values.
 
 ```ts
 relay.req({ kinds: [1], "&t": ["meme", "cat"] });
-// Sent as: { kinds: [1], "&t": ["meme", "cat"], "#t": ["meme", "cat"] }
+// Sent as: { kinds: [1], "&t": ["meme", "cat"], "#t": ["meme"] }
 ```
 
-`req`, `request`, `subscription` and `sync` drop events that do not match the `&` tags. A `COUNT` cannot be filtered, so relays without NIP-91 count the `#` superset.
+`req`, `request`, `subscription` and `sync` drop events that do not match the `&` tags. Historical results on legacy relays are best-effort when a request limit or relay cap applies. Partial matches can fill the response before an older full match is returned. A `COUNT` cannot be filtered, so relays without NIP-91 count the `#` superset.
 
 ## Protocol Features
 

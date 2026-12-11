@@ -1,7 +1,7 @@
 import { logger } from "applesauce-core";
 import { addSeenRelay } from "applesauce-core/helpers/relays";
 import { kinds, KnownEvent, NostrEvent } from "applesauce-core/helpers/event";
-import { addAndTagsToOrTags, compileFilter, compileFilters, Filter, hasAndTags } from "applesauce-core/helpers/filter";
+import { compileFilter, compileFilters, Filter, hasAndTags } from "applesauce-core/helpers/filter";
 import { ensureHttpURL, normalizeURL } from "applesauce-core/helpers/url";
 import { mapEventsToStore } from "applesauce-core/observable";
 import { nanoid } from "nanoid";
@@ -312,12 +312,22 @@ function buildReceiveFilter(syncFilter: Filter, receiveFilter: SyncReceiveFilter
   // A limit would cap the batch below its id count, and the batch's own ids always win
   const { limit: _limit, ids: _ids, ...fields } = selectors;
 
-  // NIP-91 AND tags only narrow the batch, and sync checks them itself so dropped events still count as received
-  for (const key of Object.keys(fields)) {
-    if (key[0] === "&") delete fields[key as `&${string}`];
-  }
-
   return { ...fields, ids };
+}
+
+function buildWireFilter(filter: Filter): Filter {
+  let wireFilter = filter;
+  for (const key of Object.keys(filter)) {
+    if (!key.startsWith("&")) continue;
+    const required = filter[key as `&${string}`];
+    const orKey = `#${key.slice(1)}` as `#${string}`;
+    if (!required?.length || filter[orKey]?.length) continue;
+
+    // Every full match contains the first required value, including on legacy relays.
+    if (wireFilter === filter) wireFilter = { ...filter };
+    wireFilter[orKey] = [required[0]];
+  }
+  return wireFilter;
 }
 
 /** Publish retries are deliberately limited to typed reply timeouts and reconnectable transport failures. */
@@ -1210,39 +1220,42 @@ export class Relay {
       // Create an observable that controls sending the filters and closing the REQ. Per-attempt: this
       // send side effect always re-runs when this defer's factory runs, independent of any share()
       // reset timing — the fix for CR-02's "REQ never written to the socket at all" symptom.
+      let sentParentRequest = false;
+      const closeParentRequest = () => {
+        if (sentParentRequest && !relayClosedSub) this.socket.next(["CLOSE", id]);
+        sentParentRequest = false;
+        this.reqs$.delete(id);
+      };
+
       const control = input.pipe(
-        // Send the filters when they change
-        map((requested) => {
-          // Reset closed flag on each new REQ (resubscribe cycles within this attempt)
+        switchMap((requested) => {
+          const nativeAnd = this.information?.supported_nips?.includes(91);
+          const filters = nativeAnd ? requested : requested.map(buildWireFilter);
+          const open = { type: "OPEN", id, filters, from: this.url } satisfies RelayReqOpenMessage;
           relayClosedSub = false;
 
-          // NIP-91: AND tag values are also sent as OR tag values so relays without NIP-91 return a superset
-          const filters = requested.map(addAndTagsToOrTags);
+          if (
+            !nativeAnd &&
+            requested.length > 1 &&
+            requested.some(hasAndTags) &&
+            requested.some((f) => f.search !== undefined)
+          ) {
+            closeParentRequest();
+            return this.splitSearchRequest(requested, id).pipe(startWith(open));
+          }
+
+          sentParentRequest = true;
           this.socket.next(["REQ", id, ...filters]);
-          // Add to tracking when REQ is sent
           this.reqs$.set(id, filters);
 
-          return { type: "OPEN", id, filters, from: this.url } satisfies RelayReqOpenMessage;
-        }),
-        // Send CLOSE when unsubscribed or input completes, but not if relay already sent CLOSED
-        finalize(() => {
-          if (!relayClosedSub) this.socket.next(["CLOSE", id]);
-          // Remove from tracking when REQ closes
-          this.reqs$.delete(id);
-        }),
-        // Once filters have been sent, switch to listening for messages
-        switchMap((openMessage) => {
-          // NIP-91: relays without AND support return the OR superset, so drop events that miss the AND tags
-          const matcher = openMessage.filters.some(hasAndTags) ? compileFilters(openMessage.filters) : undefined;
-          const received = matcher
-            ? messages.pipe(filter((message) => message.type !== "EVENT" || matcher(message.event)))
-            : messages;
-
-          return received.pipe(
-            // Pass along the OPEN message for listeners
-            startWith(openMessage),
+          const matcher = requested.some(hasAndTags) ? compileFilters(requested) : undefined;
+          return messages.pipe(
+            filter((message) => message.type !== "EVENT" || !matcher || matcher(message.event)),
+            startWith(open),
           );
         }),
+        takeWhile((message) => message.type !== "CLOSED", true),
+        finalize(closeParentRequest),
       );
 
       // Start the watch tower with this attempt's observables. Deliberately NOT share()'d here (CR-02):
@@ -1250,6 +1263,7 @@ export class Relay {
       // the auth retry boundary where it belongs; a share() on this attempt-scoped observable would
       // reintroduce the same reentrancy race this restructuring removes.
       const observable = merge(this.watchTower, control).pipe(
+        takeWhile((message) => message.type !== "CLOSED", true),
         // Complete when messages completes (e.g. unprefixed CLOSED = graceful relay close)
         takeUntil(messages.pipe(ignoreElements(), endWith(true))),
         // Complete the subscription when the input is completed
@@ -1262,6 +1276,32 @@ export class Relay {
 
       return this.waitForReady(observable);
     }).pipe(share());
+  }
+
+  private splitSearchRequest(filters: Filter[], id: string): Observable<RelayReqMessage> {
+    // Only the relay can evaluate search. Give each search predicate its own response stream.
+    const groups = filters.filter((f) => f.search !== undefined).map((f) => [f]);
+    const localFilters = filters.filter((f) => f.search === undefined);
+    if (localFilters.length) groups.push(localFilters);
+
+    const ended = new Set<string>();
+    const seen = new Set<string>();
+    return merge(...groups.map((group) => this.req(group))).pipe(
+      filter((message) => {
+        if (message.type === "OPEN") return false;
+        if (message.type === "EOSE") {
+          if (ended.has(message.id)) return false;
+          ended.add(message.id);
+          return ended.size === groups.length;
+        }
+        if (message.type === "EVENT") {
+          if (seen.has(message.event.id)) return false;
+          seen.add(message.event.id);
+        }
+        return true;
+      }),
+      map((message) => ({ ...message, id })),
+    );
   }
 
   /** Compose fresh raw REQ attempts while retaining lifecycle messages for high-level consumers. */
@@ -1292,7 +1332,7 @@ export class Relay {
   /** Creates a one-shot NIP-45 COUNT request that emits a single response */
   count(requested: Filter | Filter[], id = nanoid(), opts?: RelayCountOptions): Observable<RelayCountResponse> {
     // NIP-91: AND tag values are also sent as OR tag values, relays without NIP-91 will count the OR superset
-    const filters = (Array.isArray(requested) ? requested : [requested]).map(addAndTagsToOrTags);
+    const filters = (Array.isArray(requested) ? requested : [requested]).map(buildWireFilter);
 
     // D-04: count owns both the auth operator and its own clock in this one method, unlike
     // request()/req() — nothing needs threading via AUTH_PHASE_GATE. Call-scoped: one gate spans every
@@ -1573,7 +1613,7 @@ export class Relay {
       return Array.isArray(store) ? buildStorageVector(store) : buildStorageFromFilter(store, filter);
     }).pipe(
       // NIP-91: AND tag values are also sent as OR tag values so relays without NIP-91 reconcile a superset
-      switchMap((storage) => negentropySync(storage, this.socket, addAndTagsToOrTags(filter), { ...opts, id })),
+      switchMap((storage) => negentropySync(storage, this.socket, buildWireFilter(filter), { ...opts, id })),
       catchError((error) => {
         if (error instanceof Error && error.name === "NegentropyError") {
           const parsed = parseClosedError(error.message);
@@ -1947,9 +1987,15 @@ export class Relay {
 
         const receiveFilter = buildReceiveFilter(filters, opts?.receiveFilter, ids);
 
-        const transfer$ = this.req(receiveFilter, { id: requestId }).pipe(
+        const receiveMatcher = hasAndTags(receiveFilter) ? compileFilter(receiveFilter) : undefined;
+        const wireFilter = { ...receiveFilter };
+        for (const key of Object.keys(wireFilter)) {
+          if (key.startsWith("&")) delete wireFilter[key as `&${string}`];
+        }
+
+        const transfer$ = this.req(wireFilter, { id: requestId }).pipe(
           // Run an auth phase if the relay refuses the request, then send it again
-          syncAuth<RelayReqMessage>(() => ({ verb: "REQ", id: requestId, filters: [receiveFilter] }), isReqProgress),
+          syncAuth<RelayReqMessage>(() => ({ verb: "REQ", id: requestId, filters: [wireFilter] }), isReqProgress),
           // The relay has nothing further for this id once it sends EOSE
           takeWhile((message) => message.type !== "EOSE"),
           // Keep only the events, dropping req()'s own OPEN bookkeeping message
@@ -1960,6 +2006,7 @@ export class Relay {
           tap((event) => received.add(event.id)),
           // Drop events outside the sync filter's AND tags
           syncMatcher ? filter((event) => syncMatcher(event)) : identity,
+          receiveMatcher ? filter((event) => receiveMatcher(event)) : identity,
           // Write it to the caller's store as it arrives, rather than batching until EOSE
           toStore,
           // Restate it as the outcome message the caller sees
@@ -1982,7 +2029,7 @@ export class Relay {
       return this.negentropy(store, filters, { id }).pipe(
         // Run an auth phase if the relay refuses the negotiation, then reopen it under the same id
         syncAuth<NegentropyRound>(
-          () => ({ verb: "NEG-OPEN", id, filter: addAndTagsToOrTags(filters) }),
+          () => ({ verb: "NEG-OPEN", id, filter: buildWireFilter(filters) }),
           () => true,
         ),
       );

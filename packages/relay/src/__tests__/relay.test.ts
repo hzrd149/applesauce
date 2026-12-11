@@ -4581,14 +4581,10 @@ describe("NIP-11 information cache", () => {
 describe("NIP-91 AND tag filters", () => {
   const user = new FakeUser();
 
-  it("should send AND tag values as OR tag values in REQ", async () => {
-    subscribeSpyTo(relay.req({ kinds: [1], "&t": ["meme", "cat"], "#t": ["black"] }, { id: "sub1" }));
+  it("preserves the existing OR constraint on a limited REQ", async () => {
+    subscribeSpyTo(relay.req({ limit: 1, "&t": ["meme", "cat"], "#t": ["black"] }, { id: "sub1" }));
 
-    await expect(server).toReceiveMessage([
-      "REQ",
-      "sub1",
-      { kinds: [1], "&t": ["meme", "cat"], "#t": ["black", "meme", "cat"] },
-    ]);
+    await expect(server).toReceiveMessage(["REQ", "sub1", { limit: 1, "&t": ["meme", "cat"], "#t": ["black"] }]);
   });
 
   it("should not change filters without AND tags", async () => {
@@ -4608,11 +4604,7 @@ describe("NIP-91 AND tag filters", () => {
 
     const spy = subscribeSpyTo(relay.req({ kinds: [1], "&t": ["meme", "cat"] }, { id: "sub1" }));
     await server.connected;
-    await expect(server).toReceiveMessage([
-      "REQ",
-      "sub1",
-      { kinds: [1], "&t": ["meme", "cat"], "#t": ["meme", "cat"] },
-    ]);
+    await expect(server).toReceiveMessage(["REQ", "sub1", { kinds: [1], "&t": ["meme", "cat"], "#t": ["meme"] }]);
 
     // A relay without NIP-91 returns every event matching the OR tags
     server.send(["EVENT", "sub1", one]);
@@ -4634,7 +4626,7 @@ describe("NIP-91 AND tag filters", () => {
       "REQ",
       "sub1",
       { kinds: [1] },
-      { kinds: [30023], "&t": ["meme", "cat"], "#t": ["meme", "cat"] },
+      { kinds: [30023], "&t": ["meme", "cat"], "#t": ["meme"] },
     ]);
 
     server.send(["EVENT", "sub1", one]);
@@ -4644,6 +4636,36 @@ describe("NIP-91 AND tag filters", () => {
     // The note matches the plain filter, the article only matches the AND filter's OR superset
     const ids = spy.getValues().flatMap((message) => (message.type === "EVENT" ? [message.event.id] : []));
     expect(ids).toEqual([one.id]);
+  });
+
+  it("keeps search results separate until all branches reach EOSE", async () => {
+    const spy = subscribeSpyTo(relay.req([{ search: "bitcoin" }, { "&t": ["a", "b"] }], { id: "mixed" }));
+    await server.connected;
+    const [, searchId, search] = (await server.nextMessage) as any[];
+    const [, tagId, tags] = (await server.nextMessage) as any[];
+    expect(search).toEqual({ search: "bitcoin" });
+    expect(tags).toEqual({ "&t": ["a", "b"], "#t": ["a"] });
+
+    const partial = user.note("bitcoin", { tags: [["t", "a"]] });
+    const both = user.note("bitcoin", {
+      tags: [
+        ["t", "a"],
+        ["t", "b"],
+      ],
+    });
+    server.send(["EVENT", tagId, partial]);
+    server.send(["EOSE", tagId]);
+    expect(spy.getValues().map((m) => m.type)).toEqual(["OPEN"]);
+
+    server.send(["EVENT", searchId, partial]);
+    server.send(["EVENT", searchId, both]);
+    server.send(["EVENT", tagId, both]);
+    server.send(["EOSE", searchId]);
+    expect(spy.getValues().map((m) => m.type)).toEqual(["OPEN", "EVENT", "EVENT", "EOSE"]);
+    expect(spy.getValues().every((m) => m.id === "mixed")).toBe(true);
+    spy.unsubscribe();
+    expect(await server.nextMessage).toEqual(["CLOSE", searchId]);
+    expect(await server.nextMessage).toEqual(["CLOSE", tagId]);
   });
 
   it("should send AND tag values as OR tag values in NEG-OPEN", async () => {

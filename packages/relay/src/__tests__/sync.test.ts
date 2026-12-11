@@ -276,7 +276,7 @@ describe("sync scheduler", () => {
     );
   });
 
-  it("drops received events outside the sync filter's NIP-91 AND tags", async () => {
+  it.each(["sync", "object", "callback"])("applies the %s AND selector after recording arrivals", async (source) => {
     const both = {
       ...event(800),
       tags: [
@@ -292,7 +292,13 @@ describe("sync scheduler", () => {
       .spyOn(relay, "req")
       .mockReturnValue(of(...messages, { type: "EOSE" as const, from: relay.url, id: "and" }));
 
-    const spy = subscribeSpyTo(relay.sync([], { "&t": ["meme", "cat"] }, SyncDirection.RECEIVE));
+    const selector = { "&t": ["meme", "cat"] };
+    const receiveFilter = source === "callback" ? () => selector : selector;
+    const spy = subscribeSpyTo(
+      source === "sync"
+        ? relay.sync([], selector, SyncDirection.RECEIVE)
+        : relay.sync([], {}, SyncDirection.RECEIVE, { receiveFilter }),
+    );
     await spy.onComplete();
 
     expect(spy.getValues()).toEqual([{ type: "received", from: "wss://sync-test/", event: both }]);
