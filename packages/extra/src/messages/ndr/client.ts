@@ -226,6 +226,8 @@ export class NdrMessagesClient {
 
     this.runtime = new NdrRuntime({
       ...this.transport,
+      nostrGroupSubscribe: this.transport.nostrSubscribe,
+      nostrGroupFetch: this.transport.nostrFetch,
       storage: this.storage,
       nostrEnqueue: this.outbox.enqueue,
       nostrPublish: this.outbox.publish,
