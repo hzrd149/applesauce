@@ -499,3 +499,101 @@ describe.each(implementations)("$name", ({ matchFilter, matchFilters }) => {
     });
   });
 });
+
+describe("hasAndTags", () => {
+  it("should detect AND tag values", () => {
+    expect(filterHelpers.hasAndTags({ "&t": ["meme"] })).toBe(true);
+  });
+
+  it("should ignore filters without AND tag values", () => {
+    expect(filterHelpers.hasAndTags({ "#t": ["meme"] })).toBe(false);
+    expect(filterHelpers.hasAndTags({ "&t": [] })).toBe(false);
+    expect(filterHelpers.hasAndTags({ "&t": undefined })).toBe(false);
+  });
+});
+
+describe("addAndTagsToOrTags", () => {
+  const { addAndTagsToOrTags } = filterHelpers;
+
+  it("should add AND tag values to OR tags", () => {
+    expect(addAndTagsToOrTags({ kinds: [1], "&t": ["meme", "cat"] })).toEqual({
+      kinds: [1],
+      "&t": ["meme", "cat"],
+      "#t": ["meme", "cat"],
+    });
+  });
+
+  it("should keep existing OR values and only add missing AND values", () => {
+    const filter: Filter = { "&t": ["meme", "cat"], "#t": ["black", "meme"] };
+
+    expect(addAndTagsToOrTags(filter)["#t"]).toEqual(["black", "meme", "cat"]);
+  });
+
+  it("should not mutate the original filter", () => {
+    const orValues = ["black"];
+    const filter: Filter = { "&t": ["meme"], "#t": orValues };
+
+    addAndTagsToOrTags(filter);
+
+    expect(filter).toEqual({ "&t": ["meme"], "#t": ["black"] });
+    expect(orValues).toEqual(["black"]);
+  });
+
+  it("should return the same filter when nothing needs to be added", () => {
+    const plain: Filter = { kinds: [1], "#t": ["meme"] };
+    const covered: Filter = { "&t": ["meme"], "#t": ["meme", "cat"] };
+    const empty: Filter = { "&t": [] };
+
+    expect(addAndTagsToOrTags(plain)).toBe(plain);
+    expect(addAndTagsToOrTags(covered)).toBe(covered);
+    expect(addAndTagsToOrTags(empty)).toBe(empty);
+  });
+
+  it("should be idempotent", () => {
+    const once = addAndTagsToOrTags({ "&t": ["meme", "cat", "meme"], "&p": ["alice"] });
+
+    expect(addAndTagsToOrTags(once)).toBe(once);
+    expect(once["#t"]).toEqual(["meme", "cat"]);
+    expect(once["#p"]).toEqual(["alice"]);
+  });
+
+  it("should match the same events as the original filter", () => {
+    const user = new FakeUser();
+    const events = [
+      user.note("all", {
+        tags: [
+          ["t", "meme"],
+          ["t", "cat"],
+          ["t", "black"],
+        ],
+      }),
+      user.note("no or", {
+        tags: [
+          ["t", "meme"],
+          ["t", "cat"],
+        ],
+      }),
+      user.note("one and", {
+        tags: [
+          ["t", "meme"],
+          ["t", "white"],
+        ],
+      }),
+      user.note("or only", { tags: [["t", "black"]] }),
+    ];
+    const filters: Filter[] = [
+      { "&t": ["meme", "cat"] },
+      { "&t": ["meme", "cat"], "#t": ["black", "white"] },
+      { "&t": ["meme"], "#t": ["cat", "white"] },
+    ];
+
+    for (const filter of filters) {
+      const expanded = addAndTagsToOrTags(filter);
+
+      for (const event of events) {
+        expect(filterHelpers.matchFilter(expanded, event)).toBe(filterHelpers.matchFilter(filter, event));
+        expect(filterHelpers.compileFilter(expanded)(event)).toBe(filterHelpers.matchFilter(filter, event));
+      }
+    }
+  });
+});

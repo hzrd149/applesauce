@@ -187,7 +187,7 @@ const sub = eventStore.filters({ kinds: [1] }, true).subscribe((event) => {
 
 #### AND Operator
 
-The event store supports [NIP-91](https://github.com/nostr-protocol/nips/pull/1365) AND operators in filters using the `&` prefix for tag filters that require ALL values to match:
+The event store supports [NIP-91](https://github.com/nostr-protocol/nips/pull/2252) AND operators in filters using the `&` prefix for tag filters that require ALL values to match:
 
 ```ts
 // Find events that have BOTH "meme" AND "cat" tags
@@ -203,7 +203,7 @@ const sub = eventStore
   });
 ```
 
-The AND operator (`&`) takes precedence over OR (`#`), and any tag values used in AND filters are automatically excluded from OR filters to avoid redundancy.
+The AND operator (`&`) takes precedence over OR (`#`), and any tag values used in AND filters are ignored in OR filters. This makes it safe to also list AND values in `#`, which is how the `Relay` class sends them to relays without NIP-91 (see [AND Tag Filters](../loading/relays/relays#and-tag-filters)).
 
 ### Timelines
 

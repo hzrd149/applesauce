@@ -276,6 +276,30 @@ describe("sync scheduler", () => {
     );
   });
 
+  it("drops received events outside the sync filter's NIP-91 AND tags", async () => {
+    const both = {
+      ...event(800),
+      tags: [
+        ["t", "meme"],
+        ["t", "cat"],
+      ],
+    };
+    const one = { ...event(801), tags: [["t", "meme"]] };
+    // A relay without NIP-91 reconciles against the OR tags and reports both events as missing
+    vi.spyOn(relay, "negentropy").mockReturnValue(of({ have: [], need: [both.id, one.id] }));
+    const messages = [both, one].map((value) => ({ type: "EVENT" as const, from: relay.url, id: "and", event: value }));
+    const req = vi
+      .spyOn(relay, "req")
+      .mockReturnValue(of(...messages, { type: "EOSE" as const, from: relay.url, id: "and" }));
+
+    const spy = subscribeSpyTo(relay.sync([], { "&t": ["meme", "cat"] }, SyncDirection.RECEIVE));
+    await spy.onComplete();
+
+    expect(spy.getValues()).toEqual([{ type: "received", from: "wss://sync-test/", event: both }]);
+    // Dropped events still count as received, so the batch is not requested again
+    expect(req).toHaveBeenCalledTimes(1);
+  });
+
   it("re-requests ids a capped relay dropped until a round makes no progress", async () => {
     const events = Array.from({ length: 5 }, (_, n) => event(700 + n));
     const lost = events[4];
