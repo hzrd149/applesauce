@@ -388,7 +388,11 @@ describe("tag value loader forced requests", () => {
     expect(cache).toHaveBeenCalledWith([{ "#e": ["b"] }]);
   });
 
-  it.each(["cache-first", "relay-first"])("preserves provenance in a mixed batch (%s)", (order) => {
+  it.each(
+    ["cache-first", "relay-first"].flatMap((order) =>
+      ["a", "", "0", "1", 'a",true]', "\0", "💜", "\ud800"].map((id) => [order, id]),
+    ),
+  )("preserves provenance in a mixed batch (%s, id=%j)", (order, id) => {
     const cache = new Subject<NostrEvent>();
     const relayEvents = new Subject<NostrEvent>();
     const loader = createTagValueLoader(() => relayEvents, "e", {
@@ -400,7 +404,7 @@ describe("tag value loader forced requests", () => {
     const forced: NostrEvent[] = [];
     loader({ value: "a" }).subscribe((e) => ordinary.push(e));
     loader({ value: "a", force: true }).subscribe((e) => forced.push(e));
-    const a = event("a");
+    const a = event("a", id);
     const cachedOnly = event("a", "cached-only");
     if (order === "cache-first") {
       cache.next(a);
@@ -473,6 +477,27 @@ describe("tag value loader in-flight sharing", () => {
   afterEach(() => {
     vi.clearAllTimers();
     vi.useRealTimers();
+  });
+
+  it("keeps arbitrary string values and force modes distinct while sharing identical requests", () => {
+    const request = vi.fn((_relays: string[], _filters: unknown[]) => new Subject<NostrEvent>());
+    const loader = createTagValueLoader(request, "e", {
+      bufferSize: 1,
+      maxConcurrentBatches: Infinity,
+      extraRelays: [relay],
+    });
+    const values = ["", "0", "1", "00", "01", ",", 'a",true]', "[false,]", "\0", "💜", "\ud800"];
+    for (const value of values) {
+      loader({ value }).subscribe();
+      loader({ value, force: false }).subscribe();
+      loader({ value, force: true }).subscribe();
+      loader({ value, force: true }).subscribe();
+    }
+    expect(request).toHaveBeenCalledTimes(values.length * 2);
+    expect(request.mock.calls.map((call) => call[1])).toEqual(
+      values.flatMap((value) => [[{ "#e": [value] }], [{ "#e": [value] }]]),
+    );
+    loader.stop();
   });
 
   it("replays events to late callers with covered relay hints and refreshes after completion", () => {

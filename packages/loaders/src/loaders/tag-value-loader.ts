@@ -239,7 +239,7 @@ export function createTagValueLoader(
               ),
             )
           : identity,
-        store ? distinct((result) => JSON.stringify([result.cache, result.event.id])) : identity,
+        store ? distinct((result) => (result.cache ? "1" : "0") + result.event.id) : identity,
       ),
     {
       signal: opts?.signal,
@@ -247,7 +247,7 @@ export function createTagValueLoader(
       inflight:
         (opts?.shareInflight ?? true) && !isObservable(opts?.extraRelays)
           ? {
-              key: (pointer) => JSON.stringify([pointer.value, !!pointer.force]),
+              key: (pointer) => (pointer.force ? "1" : "0") + pointer.value,
               covers: (running, pointer) => {
                 const extra = opts?.extraRelays as string[] | undefined;
                 const covered = new Set(mergeRelaySets(running.relays, extra));

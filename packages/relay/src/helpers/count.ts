@@ -20,13 +20,15 @@ export class RelayCountResponseError extends Error {
   }
 }
 
-/**
- * Decodes a hex sketch into its 256 register values. Rejects any value that is not exactly
- * {@link HLL_HEX_LENGTH} hex characters, which would otherwise decode to partly-`NaN` registers.
- */
-function decodeHll(value: string): Uint8Array {
+/** Rejects sketches that are not exactly 512 hexadecimal characters */
+function validateHll(value: string): void {
   if (typeof value !== "string" || value.length !== HLL_HEX_LENGTH || !/^[0-9a-f]+$/i.test(value))
     throw new RelayCountResponseError("Invalid NIP-45 HLL value");
+}
+
+/** Decodes a validated hex sketch into its 256 register values */
+function decodeHll(value: string): Uint8Array {
+  validateHll(value);
 
   const registers = new Uint8Array(256);
   for (let i = 0; i < registers.length; i++) registers[i] = Number.parseInt(value.slice(i * 2, i * 2 + 2), 16);
@@ -59,7 +61,10 @@ export function parseRelayCountResponse(value: unknown): RelayCountResponse {
     Object.defineProperty(result, key, { value: source[key], enumerable: true, writable: true, configurable: true });
   result.count = source.count;
   if (typeof source.approximate === "boolean") result.approximate = source.approximate;
-  if (typeof source.hll === "string") result.hll = encodeHll(decodeHll(source.hll));
+  if (typeof source.hll === "string") {
+    validateHll(source.hll);
+    result.hll = source.hll.toLowerCase();
+  }
   return result as RelayCountResponse;
 }
 
