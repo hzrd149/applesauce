@@ -247,9 +247,14 @@ export function compileFilters<E extends StoreEvent = NostrEvent>(filters: Filte
   };
 }
 
+// Small merges are faster with array scans than with temporary membership Sets
+const MERGE_SET_THRESHOLD = 32;
+
 /** Copied from nostr-tools and modified to support undefined values and NIP-91 AND operator */
 export function mergeFilters(...filters: Filter[]): Filter {
   let result: Filter = {};
+  let memberships: Map<string, Set<string | number>> | undefined;
+
   for (let i = 0; i < filters.length; i++) {
     let filter = filters[i];
     Object.entries(filter).forEach(([property, values]) => {
@@ -263,14 +268,28 @@ export function mergeFilters(...filters: Filter[]): Filter {
         property[0] === "#" ||
         property[0] === "&"
       ) {
-        // @ts-ignore
-        result[property] = result[property] || [];
-        // @ts-ignore
-        for (let v = 0; v < values.length; v++) {
-          // @ts-ignore
-          let value = values[v];
-          // @ts-ignore
-          if (!result[property].includes(value)) result[property].push(value);
+        const listValues = values as (string | number)[];
+        const mergedValues = ((result as Record<string, unknown>)[property] ??= []) as (string | number)[];
+        let seen = memberships?.get(property);
+
+        if (!seen && mergedValues.length + listValues.length > MERGE_SET_THRESHOLD) {
+          seen = new Set(mergedValues);
+          (memberships ??= new Map()).set(property, seen);
+        }
+
+        if (seen) {
+          for (let v = 0; v < listValues.length; v++) {
+            const value = listValues[v];
+            if (!seen.has(value)) {
+              seen.add(value);
+              mergedValues.push(value);
+            }
+          }
+        } else {
+          for (let v = 0; v < listValues.length; v++) {
+            const value = listValues[v];
+            if (!mergedValues.includes(value)) mergedValues.push(value);
+          }
         }
       }
     });

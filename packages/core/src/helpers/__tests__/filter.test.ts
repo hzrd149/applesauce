@@ -500,6 +500,90 @@ describe.each(implementations)("$name", ({ matchFilter, matchFilters }) => {
   });
 });
 
+describe("mergeFilters", () => {
+  const { mergeFilters } = filterHelpers;
+
+  it.each([0, 1, 8, 31, 32, 33, 64, 1000])("preserves first-seen order and deduplicates %i values", (length) => {
+    const values = Array.from({ length }, (_, index) => `value-${index}`);
+    const first = values.slice(0, Math.ceil(length / 2)).reverse();
+    const expected = [...first, ...values.filter((value) => !first.includes(value))];
+    const properties = ["authors", "ids", "#t", "&t", "#long", "&long"];
+
+    for (const property of properties) {
+      const result = mergeFilters({ [property]: [...first, ...first] }, { [property]: values }, { [property]: first });
+
+      expect(result).toEqual({ [property]: expected });
+      expect(Array.isArray(Reflect.get(result, property))).toBe(true);
+    }
+  });
+
+  it("keeps membership separate for each property across many small filters", () => {
+    const filters: Filter[] = Array.from({ length: 80 }, (_, index) => ({
+      authors: [`value-${index % 40}`],
+      ids: [`value-${(index + 1) % 40}`],
+      "#t": [`value-${index % 40}`],
+      "&t": [`value-${(index + 2) % 40}`],
+      kinds: [index % 40],
+    }));
+    const values = Array.from({ length: 40 }, (_, index) => `value-${index}`);
+
+    expect(mergeFilters(...filters)).toEqual({
+      authors: values,
+      ids: [...values.slice(1), values[0]],
+      "#t": values,
+      "&t": [...values.slice(2), ...values.slice(0, 2)],
+      kinds: Array.from({ length: 40 }, (_, index) => index),
+    });
+  });
+
+  it.each([8, 64])("preserves SameValueZero deduplication and the first negative zero with %i kinds", (length) => {
+    const kinds = [-0, NaN, ...Array.from({ length }, (_, index) => index + 1)];
+    const result = mergeFilters({ kinds }, { kinds: [0, NaN, 1] });
+
+    expect(result.kinds).toEqual(kinds);
+    expect(Object.is(result.kinds![0], -0)).toBe(true);
+  });
+
+  it("preserves empty and undefined fields and ignores search", () => {
+    expect(mergeFilters()).toEqual({});
+    expect(mergeFilters({ authors: undefined, kinds: [], "#t": [], "&t": undefined, search: "ignored" })).toEqual({
+      kinds: [],
+      "#t": [],
+    });
+    expect(mergeFilters({ authors: [] }, { authors: undefined })).toEqual({ authors: [] });
+  });
+
+  it("preserves truthiness-based numeric bound merging", () => {
+    expect(mergeFilters({ limit: 0, since: 0, until: 0 })).toEqual({});
+    expect(
+      mergeFilters(
+        { limit: 10, since: 100, until: 200 },
+        { limit: 20, since: 50, until: 150 },
+        { limit: 0, since: 0, until: 300 },
+      ),
+    ).toEqual({ limit: 20, since: 50, until: 300 });
+  });
+
+  it.each([8, 64])("does not mutate or reuse input arrays with %i values", (length) => {
+    const authors = Array.from({ length }, (_, index) => `author-${index}`);
+    const filter: Filter = { authors, kinds: [1], "#t": ["topic"], "&t": ["required"] };
+    const original = structuredClone(filter);
+    for (const values of Object.values(filter)) Object.freeze(values);
+    Object.freeze(filter);
+
+    const result = mergeFilters(filter, { authors: [authors[0], "another"] });
+
+    expect(filter).toEqual(original);
+    expect(result.authors).toEqual([...authors, "another"]);
+    for (const property of Object.keys(filter)) {
+      expect(Reflect.get(result, property)).not.toBe(Reflect.get(filter, property));
+    }
+
+    result.authors!.push("changed");
+    expect(filter).toEqual(original);
+  });
+});
+
 describe("hasAndTags", () => {
   it("should detect AND tag values", () => {
     expect(filterHelpers.hasAndTags({ "&t": ["meme"] })).toBe(true);
