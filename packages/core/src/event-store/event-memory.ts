@@ -81,11 +81,11 @@ export class EventMemory<E extends StoreEvent = NostrEvent> implements IEventMem
 
   /** Gets all events that match the filters */
   getByFilters(filters: Filter | Filter[]): E[] {
-    return Array.from(this.getEventsForFilters(Array.isArray(filters) ? filters : [filters]));
+    return Array.from(this.getQueryEvents(Array.isArray(filters) ? filters : [filters]));
   }
   /** Gets matching sync pairs without populating event memory */
   getSyncPairs(filters: Filter | Filter[]): SyncPair[] {
-    return Array.from(this.getEventsForFilters(Array.isArray(filters) ? filters : [filters]), ({ id, created_at }) => ({
+    return Array.from(this.getQueryEvents(Array.isArray(filters) ? filters : [filters]), ({ id, created_at }) => ({
       id,
       created_at,
     }));
@@ -572,6 +572,20 @@ export class EventMemory<E extends StoreEvent = NostrEvent> implements IEventMem
     }
 
     return events;
+  }
+
+  private getQueryEvents(filters: Filter[]): Set<E> {
+    // Only array-returning queries may borrow an index Set; keep protected results independently owned.
+    // Overrides still use the original union path, including its deduplication and iteration behavior.
+    if (
+      filters.length === 1 &&
+      this.getEventsForFilters === EventMemory.prototype.getEventsForFilters &&
+      this.getEventsForFilter === EventMemory.prototype.getEventsForFilter
+    ) {
+      return this.getEventsForFilter(filters[0]);
+    }
+
+    return this.getEventsForFilters(filters);
   }
 
   /** Resets the event set */

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeUser } from "../../__tests__/fixtures.js";
 import { kinds, NostrEvent } from "../../helpers/event.js";
+import { Filter } from "../../helpers/filter.js";
 import { EventMemory } from "../event-memory.js";
 
 let eventMemory: EventMemory;
@@ -11,6 +12,148 @@ beforeEach(() => {
   eventMemory = new EventMemory();
   user1 = new FakeUser();
   user2 = new FakeUser();
+});
+
+describe("EventMemory - Single-filter query isolation", () => {
+  it("keeps protected union results independently owned", () => {
+    class InspectableMemory extends EventMemory {
+      querySets(filters: Filter[]) {
+        return this.getEventsForFilters(filters);
+      }
+    }
+
+    const memory = new InspectableMemory();
+    const note = user1.note("Indexed");
+    memory.add(note);
+    memory.add(user1.event({ kind: 7 }));
+
+    const first = memory.querySets([{ kinds: [1] }]);
+    const second = memory.querySets([{ kinds: [1] }]);
+    expect(first).not.toBe(second);
+
+    first.clear();
+    expect(second).toEqual(new Set([note]));
+    expect(memory.getByFilters({ kinds: [1] })).toEqual([note]);
+  });
+
+  it("returns isolated arrays and sync pairs for object and single-array filters", () => {
+    const first = user1.note("First", { created_at: 100 });
+    const second = user1.note("Second", { created_at: 200 });
+    eventMemory.add(first);
+    eventMemory.add(second);
+    eventMemory.add(user1.event({ kind: 7 }));
+
+    for (const filter of [{ kinds: [1] }, [{ kinds: [1] }]]) {
+      const result = eventMemory.getByFilters(filter);
+      expect(result).toEqual([first, second]);
+      result.reverse();
+      result.pop();
+
+      const pairs = eventMemory.getSyncPairs(filter);
+      expect(pairs).toEqual([
+        { id: first.id, created_at: 100 },
+        { id: second.id, created_at: 200 },
+      ]);
+      pairs[0].id = "changed";
+      pairs[0].created_at = 0;
+      pairs.pop();
+
+      expect(eventMemory.getByFilters(filter)).toEqual([first, second]);
+      expect(eventMemory.getSyncPairs(filter)[0]).toEqual({ id: first.id, created_at: 100 });
+    }
+  });
+
+  it("preserves timeline ordering and does not reorder the index", () => {
+    const oldest = user1.note("Oldest", { created_at: 100 });
+    const tiedFirst = user1.note("Tied first", { created_at: 200 });
+    const tiedSecond = user1.note("Tied second", { created_at: 200 });
+    for (const event of [oldest, tiedFirst, tiedSecond]) eventMemory.add(event);
+    eventMemory.add(user1.event({ kind: 7 }));
+
+    expect(eventMemory.getTimeline({ kinds: [1] })).toEqual([tiedSecond, tiedFirst, oldest]);
+    expect(eventMemory.getByFilters({ kinds: [1] })).toEqual([oldest, tiedFirst, tiedSecond]);
+    expect(eventMemory.getTimeline([{ kinds: [1] }])).toEqual([tiedSecond, tiedFirst, oldest]);
+  });
+
+  it("preserves empty and overlapping multi-filter queries", () => {
+    const first = user1.note("First");
+    const second = user2.note("Second");
+    eventMemory.add(first);
+    eventMemory.add(second);
+
+    expect(eventMemory.getByFilters([])).toEqual([]);
+    expect(eventMemory.getSyncPairs([])).toEqual([]);
+    const filters = [{ authors: [user2.pubkey] }, { kinds: [1] }];
+    expect(eventMemory.getByFilters(filters)).toEqual([second, first]);
+    expect(eventMemory.getSyncPairs(filters).map((pair) => pair.id)).toEqual([second.id, first.id]);
+  });
+
+  it("continues dispatching to an inherited override of the multi-filter helper", () => {
+    class CustomMemory extends EventMemory {
+      queries: Filter[][] = [];
+
+      protected override getEventsForFilters(filters: Filter[]): Set<NostrEvent> {
+        this.queries.push(filters);
+        const events = super.getEventsForFilters(filters);
+        return new Set(Array.from(events).reverse());
+      }
+    }
+
+    class InheritedMemory extends CustomMemory {}
+
+    const memory = new InheritedMemory();
+    const first = user1.note("First", { created_at: 100 });
+    const second = user1.note("Second", { created_at: 200 });
+    memory.add(first);
+    memory.add(second);
+    memory.add(user1.event({ kind: 7 }));
+
+    const filters = [{ kinds: [1] }];
+    expect(memory.getByFilters(filters)).toEqual([second, first]);
+    expect(memory.getSyncPairs(filters).map((pair) => pair.id)).toEqual([second.id, first.id]);
+    expect(memory.getTimeline(filters)).toEqual([second, first]);
+    expect(memory.queries).toHaveLength(3);
+    for (const query of memory.queries) expect(query).toBe(filters);
+  });
+
+  it("preserves union deduplication for an overridden single-filter iterator", () => {
+    class RepeatingSet extends Set<NostrEvent> {
+      override *[Symbol.iterator]() {
+        for (const event of super[Symbol.iterator]()) {
+          yield event;
+          yield event;
+        }
+      }
+    }
+
+    class CustomMemory extends EventMemory {
+      queries: Filter[] = [];
+
+      protected override getEventsForFilter(filter: Filter): Set<NostrEvent> {
+        this.queries.push(filter);
+        return new RepeatingSet(super.getEventsForFilter(filter));
+      }
+    }
+
+    const memory = new CustomMemory();
+    const note = user1.note("Once");
+    memory.add(note);
+    const filter = { kinds: [1] };
+
+    expect(memory.getByFilters(filter)).toEqual([note]);
+    expect(memory.getSyncPairs([filter])).toEqual([{ id: note.id, created_at: note.created_at }]);
+    expect(memory.queries).toEqual([filter, filter]);
+  });
+
+  it("removes single-filter matches without mutating the iterated index", () => {
+    const first = user1.note("First");
+    const second = user1.note("Second");
+    const retained = user2.note("Retained");
+    for (const event of [first, second, retained]) eventMemory.add(event);
+
+    expect(eventMemory.removeByFilters({ authors: [user1.pubkey] })).toBe(2);
+    expect(eventMemory.getByFilters({ kinds: [1] })).toEqual([retained]);
+  });
 });
 
 describe("EventMemory - Basic Operations", () => {
