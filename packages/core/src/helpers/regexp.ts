@@ -16,7 +16,8 @@ export const Expressions = {
   },
   get hashtag() {
     // NOTE: cant use \b here because it uses \w which only matches latin letters
-    return /(?<=^|[^\p{L}#\/])#([\p{L}\p{N}\p{M}]+)(?=\p{Z}|$|\s)/gu;
+    // Closing punctuation is allowed after the hashtag ("#nostr.", "(#nostr)") as long as whitespace or the end follows it
+    return /(?<=^|[^\p{L}#\/])#([\p{L}\p{N}\p{M}]+)(?=[\p{Pe}\p{Pf}.,!?;:'"…。、！？]*(?:\p{Z}|$|\s))/gu;
   },
   get lightning() {
     return /(?:lightning:)?(LNBC[A-Za-z0-9]+)/gim;
