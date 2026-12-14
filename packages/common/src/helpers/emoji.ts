@@ -33,6 +33,8 @@ export function getEmojiFromTags(event: { tags: string[][] } | string[][], code:
 
 /** Returns the custom emoji for a reaction event */
 export function getReactionEmoji<E extends StoreEvent = NostrEvent>(event: E): Emoji | undefined {
+  if (event.content.length < 3) return undefined;
+
   // Trim and strip colons
   const shortcode = /^:+(.+?):+$/g.exec(event.content.trim().toLowerCase())?.[1];
   if (!shortcode) return undefined;

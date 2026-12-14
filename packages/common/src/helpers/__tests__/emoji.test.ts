@@ -250,6 +250,34 @@ describe("emoji packs", () => {
 });
 
 describe("getReactionEmoji", () => {
+  it.each(["", "+", "-", "👍", "🔥", ":", "::", " a"])("ignores short reaction content %j", (content) => {
+    const event = user.event({
+      kind: 7,
+      content,
+      tags: [
+        ["emoji", "", "empty.png"],
+        ["emoji", "a", "a.png"],
+      ],
+    });
+
+    expect(getReactionEmoji(event)).toBeUndefined();
+  });
+
+  it.each([":a:", " :A: ", "::a::", "\n:a:\r\n"])(
+    "preserves shortcode matching at the length boundary: %j",
+    (content) => {
+      const event = user.event({ kind: 7, content, tags: [["emoji", "a", "a.png"]] });
+
+      expect(getReactionEmoji(event)).toEqual({ shortcode: "a", url: "a.png" });
+    },
+  );
+
+  it("preserves the existing all-colon match for an empty shortcode tag", () => {
+    const event = user.event({ kind: 7, content: ":::", tags: [["emoji", "", "empty.png"]] });
+
+    expect(getReactionEmoji(event)).toEqual({ shortcode: "", url: "empty.png" });
+  });
+
   it("returns emoji object when content matches emoji tag", () => {
     const event = user.event({
       kind: 7,

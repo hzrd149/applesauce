@@ -37,15 +37,29 @@ export function getEventPointerFromThreadTag(tag: string[]): EventPointer {
 
 /** Parses NIP-10 tags and handles legacy behavior */
 export function interpretThreadTags(tags: string[][]) {
-  const eTags = tags.filter((t) => t[0] === "e" && t[1]);
-  const aTags = tags.filter((t) => t[0] === "a" && t[1]);
+  let rootETag: string[] | undefined;
+  let replyETag: string[] | undefined;
+  let rootATag: string[] | undefined;
+  let replyATag: string[] | undefined;
+  let firstLegacyETag: string[] | undefined;
+  let lastLegacyETag: string[] | undefined;
 
-  // find the root and reply tags.
-  let rootETag = eTags.find((t) => t[3] === "root");
-  let replyETag = eTags.find((t) => t[3] === "reply");
+  for (const tag of tags) {
+    if (!tag[1]) continue;
 
-  let rootATag = aTags.find((t) => t[3] === "root");
-  let replyATag = aTags.find((t) => t[3] === "reply");
+    if (tag[0] === "e") {
+      if (tag[3] === "root") rootETag ??= tag;
+      else if (tag[3] === "reply") replyETag ??= tag;
+
+      if (!tag[3]) {
+        firstLegacyETag ??= tag;
+        lastLegacyETag = tag;
+      }
+    } else if (tag[0] === "a") {
+      if (tag[3] === "root") rootATag ??= tag;
+      else if (tag[3] === "reply") replyATag ??= tag;
+    }
+  }
 
   if (!rootETag || !replyETag) {
     // a direct reply does not need a "reply" reference
@@ -62,18 +76,8 @@ export function interpretThreadTags(tags: string[][]) {
   if (!rootETag && !replyETag) {
     // legacy behavior
     // https://github.com/nostr-protocol/nips/blob/master/10.md#positional-e-tags-deprecated
-    const legacyETags = eTags.filter((t) => {
-      // ignore it if there is a marker
-      if (t[3]) return false;
-      return true;
-    });
-
-    if (legacyETags.length >= 1) {
-      // first tag is the root
-      rootETag = legacyETags[0];
-      // last tag is reply
-      replyETag = legacyETags[legacyETags.length - 1] ?? rootETag;
-    }
+    rootETag = firstLegacyETag;
+    replyETag = lastLegacyETag;
   }
 
   return {
