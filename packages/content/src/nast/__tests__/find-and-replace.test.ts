@@ -61,4 +61,111 @@ describe("findAndReplace", () => {
     ]);
     expect((root.children as Text[]).map((node) => node.value).join("")).toBe("ABAremAining");
   });
+
+  it("visits nested text without skipping adjacent root nodes", () => {
+    const nested = tree("a", "untouched", "a");
+    const root = tree("before", "a");
+    root.children.splice(1, 0, nested as unknown as Text);
+
+    findAndReplace(root, [[/a/g, () => "A"]]);
+
+    expect(nested.children).toEqual(tree("A", "untouched", "A").children);
+    expect(root.children).toEqual([tree("before").children[0], nested, tree("A").children[0]]);
+  });
+
+  it("visits children attached to a text node even after replacing it", () => {
+    const root = tree("outer", "after");
+    const original = root.children[0] as Text & { children?: Text[] };
+    const visited: string[] = [];
+
+    findAndReplace(root, [
+      [
+        /outer|inner|after/g,
+        (match) => {
+          visited.push(match);
+          if (match === "outer") original.children = [{ type: "text", value: "inner" }];
+          return match.toUpperCase();
+        },
+      ],
+    ]);
+
+    expect(visited).toEqual(["outer", "inner", "after"]);
+    expect(original.children).toEqual([{ type: "text", value: "INNER" }]);
+    expect(root.children).toEqual(tree("OUTER", "AFTER").children);
+  });
+
+  it("visits nested children added to a later sibling during replacement", () => {
+    const root = tree("first", "later");
+    const later = root.children[1] as Text & { children?: Text[] };
+
+    findAndReplace(root, [
+      [
+        /first|nested/g,
+        (match) => {
+          if (match === "first") later.children = [{ type: "text", value: "nested" }];
+          return match.toUpperCase();
+        },
+      ],
+    ]);
+
+    expect(later.children).toEqual([{ type: "text", value: "NESTED" }]);
+    expect(root.children[1]).toBe(later);
+  });
+
+  it("uses the current root children when a callback replaces the array", () => {
+    const root = tree("first", "discarded");
+    const first = root.children[0];
+
+    findAndReplace(root, [
+      [
+        /first|next/g,
+        (match) => {
+          if (match === "first") root.children = [first, { type: "text", value: "next" }];
+          return match.toUpperCase();
+        },
+      ],
+    ]);
+
+    expect(root.children).toEqual(tree("FIRST", "NEXT").children);
+  });
+
+  it("retains indexOf behavior for repeated node references", () => {
+    const shared: Text = { type: "text", value: "a" };
+    const root: Root = { type: "root", children: [shared, shared] };
+    let matches = 0;
+
+    findAndReplace(root, [[/a/g, () => (++matches === 1 ? false : "A")]]);
+
+    expect(matches).toBe(3);
+    expect(root.children).toEqual(tree("A", "A").children);
+  });
+
+  it("walks nested replacements in subsequent passes", () => {
+    const root = tree("a");
+    const nested = tree("b");
+
+    findAndReplace(root, [
+      [/a/g, () => nested as unknown as Text],
+      [/b/g, () => "B"],
+    ]);
+
+    expect(root.children).toEqual([nested]);
+    expect(nested.children).toEqual(tree("B").children);
+  });
+
+  it("leaves readonly trees untouched when matches are rejected or absent", () => {
+    const nested = tree("rejected");
+    const root = tree("unmatched");
+    root.children.push(nested as unknown as Text);
+
+    for (const parent of [root, nested]) {
+      for (const node of parent.children) Object.freeze(node);
+      Object.freeze(parent.children);
+      Object.freeze(parent);
+    }
+
+    expect(() => findAndReplace(root, [[/rejected/g, () => false]])).not.toThrow();
+    expect(root.children[0]).toEqual({ type: "text", value: "unmatched" });
+    expect(nested.children[0]).toEqual({ type: "text", value: "rejected" });
+  });
 });

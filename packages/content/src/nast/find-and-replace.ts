@@ -29,7 +29,19 @@ export function findAndReplace(tree: Root, list: FindAndReplaceList) {
   };
 
   while (++pairIndex < pairs.length) {
-    visitParents(tree, "text", visitor);
+    let index = 0;
+
+    while (index < tree.children.length) {
+      const node = tree.children[index];
+      const nextIndex = node.type === "text" ? handler(node, [tree]) : undefined;
+
+      // The visitor walks the original node's children after replacement, including children added by callbacks.
+      if ("children" in node && node.children) {
+        visitParents(node as unknown as Root, "text", visitor);
+      }
+
+      index = nextIndex ?? index + 1;
+    }
   }
 
   /**
