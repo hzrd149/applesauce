@@ -7,8 +7,12 @@ export const convertToUrl = (url: string | URL) => (url instanceof URL ? url : n
  * @throws if a string input is not a valid absolute URL
  */
 export function getURLFilename(url: string | URL): string | undefined {
-  if (typeof url !== "string")
-    return url.pathname.split("/").pop()?.toLocaleLowerCase() || url.searchParams.get("filename")?.toLocaleLowerCase();
+  if (typeof url !== "string") {
+    const pathname = url.pathname;
+    const filename = pathname.slice(pathname.lastIndexOf("/") + 1);
+    return filename.toLocaleLowerCase() || url.searchParams.get("filename")?.toLocaleLowerCase();
+  }
+
   const cached = getURLCache(url);
   if (cached.filename !== undefined) return cached.filename ?? undefined;
   const simple = getSimpleURL(url, cached);

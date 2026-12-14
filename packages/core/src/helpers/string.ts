@@ -5,12 +5,13 @@ export function isHex(str?: string) {
   return false;
 }
 
+const HEX_KEY_PATTERN = /^[0-9a-f]{64}$/;
+
 /** Tests if a string is a 64 length hex string */
 export function isHexKey(key?: string) {
   if (!key) return false;
   if (key.length !== 64) return false;
-  if (key.toLowerCase().match(/^[0-9a-f]{64}$/)) return true;
-  return false;
+  return HEX_KEY_PATTERN.test(key.toLowerCase());
 }
 
 /**
