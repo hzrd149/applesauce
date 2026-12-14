@@ -51,9 +51,9 @@ const casefold = (text: string) =>
 const encoder = new TextEncoder();
 
 /** MurmurHash3 x86 32-bit with seed 0, the hash sklearn's HashingVectorizer uses */
-function murmur3(key: Uint8Array): number {
+function murmur3(key: Uint8Array, length: number): number {
   let h = 0;
-  const blocks = key.length >> 2;
+  const blocks = length >> 2;
   for (let i = 0; i < blocks; i++) {
     const j = i * 4;
     let k = key[j] | (key[j + 1] << 8) | (key[j + 2] << 16) | (key[j + 3] << 24);
@@ -64,7 +64,7 @@ function murmur3(key: Uint8Array): number {
     h = (Math.imul(h, 5) + 0xe6546b64) | 0;
   }
   const tail = blocks * 4;
-  const rest = key.length & 3;
+  const rest = length & 3;
   if (rest > 0) {
     let k = key[tail];
     if (rest > 1) k |= key[tail + 1] << 8;
@@ -73,7 +73,7 @@ function murmur3(key: Uint8Array): number {
     k = Math.imul((k << 15) | (k >>> 17), 0x1b873593);
     h ^= k;
   }
-  h ^= key.length;
+  h ^= length;
   h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
   return h ^ (h >>> 16);
@@ -82,8 +82,15 @@ function murmur3(key: Uint8Array): number {
 /** Adds n-grams to a feature map using sklearn's bucket and alternate_sign conventions */
 export function hashNgrams(features: Map<number, number>, offset: number, grams: Iterable<string>) {
   const n = NSPAM_HASH_BUCKETS;
+  let bytes = new Uint8Array(64);
+
   for (const gram of grams) {
-    const h = murmur3(encoder.encode(gram));
+    // UTF-8 needs at most three bytes per UTF-16 code unit, including lone surrogates.
+    const capacity = gram.length * 3;
+    if (capacity > bytes.length) bytes = new Uint8Array(capacity);
+
+    const { written } = encoder.encodeInto(gram, bytes);
+    const h = murmur3(bytes, written);
     const index = offset + (h === -2147483648 ? (2147483647 - (n - 1)) % n : Math.abs(h) % n);
     features.set(index, (features.get(index) ?? 0) + (h >= 0 ? 1 : -1));
   }

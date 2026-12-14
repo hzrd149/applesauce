@@ -7,7 +7,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { FakeUser } from "../../__tests__/fake-user.js";
 import { WalletTokenFactory } from "../../factories/tokens.js";
-import { unlockTokenContent } from "../../helpers/tokens.js";
+import { ignoreDuplicateProofs, StoredProof } from "../../helpers/cashu.js";
+import { getTokenContent, unlockTokenContent } from "../../helpers/tokens.js";
 import {
   WalletBalanceModel,
   WalletDeletedTokenIdsModel,
@@ -104,6 +105,86 @@ describe("WalletDeletedTokenIdsModel", () => {
 });
 
 describe("WalletBalanceModel", () => {
+  it("deduplicates proofs globally in timeline order using every proof UID field", async () => {
+    const shared: StoredProof = { id: "keyset", amount: 8, C: "point", secret: "secret" };
+    const duplicateOnly = await WalletTokenFactory.create({
+      mint: "https://duplicate.mint",
+      proofs: [shared],
+    })
+      .created(500)
+      .sign(signer);
+    const older = await WalletTokenFactory.create({
+      mint: "https://other.mint",
+      proofs: [shared, { ...shared, secret: "other", amount: 3 }],
+    })
+      .created(1000)
+      .sign(signer);
+    const newer = await WalletTokenFactory.create({
+      mint,
+      proofs: [
+        shared,
+        shared,
+        { ...shared, amount: 0 },
+        { ...shared, amount: 4 },
+        { ...shared, id: "other-keyset" },
+        { ...shared, C: "other-point" },
+        { ...shared, secret: "other-secret" },
+      ],
+    })
+      .created(2000)
+      .sign(signer);
+    await unlockTokenContent(older, signer);
+    await unlockTokenContent(newer, signer);
+    await unlockTokenContent(duplicateOnly, signer);
+    events.add(duplicateOnly);
+    events.add(older);
+    events.add(newer);
+
+    const balance = await firstValueFrom(events.model(WalletBalanceModel, signer.pubkey));
+    expect(balance).toEqual({ [mint]: 36, "https://other.mint": 3, "https://duplicate.mint": 0 });
+  });
+
+  it("preserves computed own-property semantics and never mutates prior emissions", async () => {
+    const keys = ["__proto__", "constructor", "toString", "hasOwnProperty", "0", "https://mint.example", "__proto__"];
+    const tokens: NostrEvent[] = [];
+    for (const [index, key] of keys.entries()) {
+      const token = await WalletTokenFactory.create({
+        mint: key,
+        proofs: [{ id: "id", amount: index, C: "C", secret: `property-${index}` }],
+      })
+        .created(1000 + index)
+        .sign(signer);
+      await unlockTokenContent(token, signer);
+      tokens.unshift(token);
+      events.add(token);
+    }
+
+    // The previous spread reads inherited values before defining computed own properties.
+    const seen = new Set<string>();
+    const expected = tokens.reduce(
+      (totals, token) => {
+        const details = getTokenContent(token)!;
+        const total = details.proofs.filter(ignoreDuplicateProofs(seen)).reduce((sum, proof) => sum + proof.amount, 0);
+        return { ...totals, [details.mint]: (totals[details.mint] ?? 0) + total };
+      },
+      {} as Record<string, number>,
+    );
+
+    const balances: Record<string, number>[] = [];
+    const sub = events.model(WalletBalanceModel, signer.pubkey).subscribe((balance) => balances.push(balance));
+    const initial = balances.at(-1)!;
+    expect(Object.getPrototypeOf(initial)).toBe(Object.prototype);
+    expect(Object.keys(initial)).toEqual(Object.keys(expected));
+    expect(Object.getOwnPropertyDescriptors(initial)).toEqual(Object.getOwnPropertyDescriptors(expected));
+
+    await addToken(10);
+    sub.unsubscribe();
+
+    expect(balances.at(-1)).not.toBe(initial);
+    expect(balances.at(-1)![mint]).toBe(10);
+    expect(Object.getOwnPropertyDescriptors(initial)).toEqual(Object.getOwnPropertyDescriptors(expected));
+  });
+
   it("never counts spent proofs during a same-turn burst of newest-first tokens", async () => {
     const spent = await buildToken(50, 1000);
     const current = await buildToken(100, 2000, [spent.id]);

@@ -86,15 +86,26 @@ export function WalletBalanceModel(pubkey: string): Model<Record<string, number>
       map((tokens) => {
         // ignore duplicate proofs
         const seen = new Set<string>();
+        const keepProof = ignoreDuplicateProofs(seen);
+        const totals: Record<string, number> = {};
 
-        return tokens.reduce(
-          (totals, token) => {
-            const details = getTokenContent(token);
-            const total = details.proofs.filter(ignoreDuplicateProofs(seen)).reduce((t, p) => t + p.amount, 0);
-            return { ...totals, [details.mint]: (totals[details.mint] ?? 0) + total };
-          },
-          {} as Record<string, number>,
-        );
+        for (const token of tokens) {
+          const details = getTokenContent(token);
+          let total = 0;
+          for (const proof of details.proofs) {
+            if (keepProof(proof)) total += proof.amount;
+          }
+
+          // Match computed object properties, including own keys such as "__proto__".
+          Object.defineProperty(totals, details.mint, {
+            value: (totals[details.mint] ?? 0) + total,
+            enumerable: true,
+            writable: true,
+            configurable: true,
+          });
+        }
+
+        return totals;
       }),
     );
   };
