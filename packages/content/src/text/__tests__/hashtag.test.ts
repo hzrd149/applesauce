@@ -47,10 +47,17 @@ describe("hashtags", () => {
       `);
     });
 
-    it("should not match hashtags with missing t tags", () => {
-      expect(
-        getParsedContent(user.event({ content: "Hello #hashtag", tags: [] }), undefined, [hashtags]).children,
-      ).not.toEqual(expect.arrayContaining([expect.objectContaining({ type: "hashtag" })]));
+    it.each([
+      { tags: [], expectedTag: undefined },
+      { tags: [["t", "nostr"]], expectedTag: ["t", "nostr"] },
+      { tags: [["t", "other"]], expectedTag: undefined },
+    ])("should preserve punctuation and use only a matching tag ($tags)", ({ tags, expectedTag }) => {
+      const event = user.event({ content: "Hello (#Nostr).", tags });
+      expect(getParsedContent(event, undefined, [hashtags]).children).toEqual([
+        { type: "text", value: "Hello (" },
+        { type: "hashtag", name: "Nostr", hashtag: "nostr", tag: expectedTag },
+        { type: "text", value: ")." },
+      ]);
     });
   });
 });

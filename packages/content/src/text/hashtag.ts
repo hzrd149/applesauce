@@ -17,9 +17,6 @@ export function hashtags(): Transformer<Root> {
           try {
             const tag = event && getHashtagTag(event, $1);
 
-            // Skip if the match if no tag was found in the event
-            if (!tag && event) return false;
-
             return {
               type: "hashtag",
               tag,

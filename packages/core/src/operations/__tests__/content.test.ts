@@ -73,6 +73,12 @@ describe("setContent", () => {
 });
 
 describe("includeContentHashtags", () => {
+  it("should skip fragment identifiers when tagging punctuated content", async () => {
+    const content = "See https://example.org/docs/v2#install. [Details](#details) or #help.";
+    const draft = await includeContentHashtags()({ kind: 1, content, tags: [], created_at: 0 });
+    expect(draft.tags).toEqual([["t", "help"]]);
+  });
+
   it("should include all content hashtags", async () => {
     const template = { kind: 1, content: "", tags: [] as string[][], created_at: 0 };
     const step1 = await setContent("hello world #growNostr #nostr")(template);

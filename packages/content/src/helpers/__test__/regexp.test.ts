@@ -202,6 +202,21 @@ describe("Regular Expressions", () => {
       expect(matches).toHaveLength(0);
     });
 
+    it("should recognize emoji, emphasis, quotation marks and fullwidth punctuation as boundaries", () => {
+      const text = "#nostr🚀 **#bold** *#italic* „#foo“ ‚#bar‘ #比特币，#以太坊。#甲：#乙；";
+      expect(Array.from(text.matchAll(Expressions.hashtag), (match) => match[1])).toEqual([
+        "nostr",
+        "bold",
+        "italic",
+        "foo",
+        "bar",
+        "比特币",
+        "以太坊",
+        "甲",
+        "乙",
+      ]);
+    });
+
     it("should not match hashtags in URLs", () => {
       const text =
         "testing urls wss://relay.damus.io ircs://irc.zeronode.net:6697/#nostr https://github.com/hzrd149/applesauce?tab=readme-ov-file#running-tests";
