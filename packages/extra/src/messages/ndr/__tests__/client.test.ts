@@ -174,6 +174,14 @@ describe("NdrMessagesClient", () => {
     const fromAlice = bob.conversation(alice.pubkey);
     const received = await waitForMessage(fromAlice.messages$, (m) => m.content === "hello bob :wave:");
     expect(received.emojis).toEqual(emojis);
+    const unreadSummary = await firstValueFrom(
+      bob.conversations$.pipe(
+        map((summaries) => summaries.find((summary) => summary.id === alice.pubkey)),
+        filter((summary) => !!summary && summary.unread > 0),
+        timeout(5000),
+      ),
+    );
+    expect(unreadSummary?.lastMessage?.delivery).toBe("received");
     const updatedEmojis = [{ shortcode: "wave", url: "https://example.com/updated.png" }];
     source.next(updatedEmojis);
     await toBob.setDraft({ content: "updated :wave:" });
@@ -197,6 +205,14 @@ describe("NdrMessagesClient", () => {
 
     await fromAlice.react(received.id, "+");
     await fromAlice.markSeen();
+    const readSummary = await firstValueFrom(
+      bob.conversations$.pipe(
+        map((summaries) => summaries.find((summary) => summary.id === alice.pubkey)),
+        filter((summary) => !!summary && summary.unread === 0),
+        timeout(5000),
+      ),
+    );
+    expect(readSummary?.lastMessage).toBeDefined();
     const reacted = await waitForMessage(toBob.messages$, (m) => m.delivery === "seen" && !!m.reactions["+"]);
     expect(reacted.reactions["+"]).toEqual([bob.pubkey]);
 

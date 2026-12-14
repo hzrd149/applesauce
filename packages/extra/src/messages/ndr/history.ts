@@ -79,9 +79,9 @@ export class NdrHistory {
     this.records.delete(key);
   }
 
-  private entries<T>(prefix: string): [string, T][] {
+  private entries<T>(prefix: string, records: Iterable<[string, unknown]> = this.records): [string, T][] {
     const entries: [string, T][] = [];
-    for (const [key, value] of this.records) {
+    for (const [key, value] of records) {
       if (key.startsWith(prefix)) entries.push([key, value as T]);
     }
     return entries;
@@ -219,17 +219,21 @@ export class NdrHistory {
 
   /** Returns a conversation's unexpired messages, newest first, with reactions and receipts applied */
   messages(conversationId: string): NdrMessage[] {
+    return this.readMessages(conversationId, this.records);
+  }
+
+  private readMessages(conversationId: string, records: Iterable<[string, unknown]>): NdrMessage[] {
     const now = this.now();
 
     const reactions = new Map<string, Record<string, string[]>>();
-    for (const [, reaction] of this.entries<StoredNdrReaction>(`${REACTIONS}${conversationId}/`)) {
+    for (const [, reaction] of this.entries<StoredNdrReaction>(`${REACTIONS}${conversationId}/`, records)) {
       const byContent = reactions.get(reaction.target) ?? {};
       const senders = byContent[reaction.content] ?? [];
       if (!senders.includes(reaction.sender)) byContent[reaction.content] = [...senders, reaction.sender];
       reactions.set(reaction.target, byContent);
     }
 
-    return this.entries<StoredNdrMessage>(`${MESSAGES}${conversationId}/`)
+    return this.entries<StoredNdrMessage>(`${MESSAGES}${conversationId}/`, records)
       .map(([, message]) => message)
       .filter((message) => message.expiresAt === undefined || message.expiresAt > now)
       .map((message) => {
@@ -245,12 +249,30 @@ export class NdrHistory {
   /** Returns a summary for every conversation with messages or a stored group, newest activity first */
   conversations(): NdrConversationSummary[] {
     const ids = new Set<string>();
-    for (const [key] of this.entries(MESSAGES)) ids.add(key.slice(MESSAGES.length).split("/")[0]);
+    const recordsByRoot = new Map<string, [string, unknown][]>();
+
+    // Partition once, keeping full keys so nested conversation prefixes still match within their root.
+    for (const [key, value] of this.records) {
+      const prefix = key.startsWith(MESSAGES) ? MESSAGES : key.startsWith(REACTIONS) ? REACTIONS : undefined;
+      if (!prefix) continue;
+
+      const root = key.slice(prefix.length).split("/")[0];
+      if (prefix === MESSAGES) ids.add(root);
+
+      let records = recordsByRoot.get(root);
+      if (!records) recordsByRoot.set(root, (records = []));
+      records.push([key, value]);
+    }
+
     for (const record of this.groups()) ids.add(getNdrGroupConversationId(record.data.id));
 
     const summaries = [...ids].map((id): NdrConversationSummary => {
       const groupId = getNdrGroupId(id);
-      const messages = this.messages(id);
+      const root = id.split("/")[0];
+      const messages =
+        this.messages === NdrHistory.prototype.messages
+          ? this.readMessages(id, recordsByRoot.get(root) ?? [])
+          : this.messages(id);
       const lastRead = this.lastRead(id);
       const unread = messages.filter((message) => message.delivery === "received" && message.createdAt > lastRead);
 

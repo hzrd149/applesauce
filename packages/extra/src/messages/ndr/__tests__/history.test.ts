@@ -124,4 +124,169 @@ describe("NdrHistory", () => {
     await history.removeGroup("g1");
     expect(history.conversations()).toEqual([]);
   });
+
+  it.each(["subclass", "instance"])("uses the public messages override on a %s when summarizing", async (override) => {
+    const reads: string[] = [];
+
+    class FilteredHistory extends NdrHistory {
+      override messages(conversationId: string) {
+        reads.push(conversationId);
+        return super.messages(conversationId).filter((entry) => entry.id !== "hidden");
+      }
+    }
+
+    const History = override === "subclass" ? FilteredHistory : NdrHistory;
+    const history = new History(new InMemoryStorageAdapter(), () => 1000);
+    if (override === "instance") {
+      const originalMessages = history.messages.bind(history);
+      history.messages = (conversationId) => {
+        reads.push(conversationId);
+        return originalMessages(conversationId).filter((entry) => entry.id !== "hidden");
+      };
+    }
+
+    await history.addMessage(message({ id: "visible" }));
+    await history.addMessage(message({ id: "hidden", createdAt: 200, delivery: "received" }));
+    await history.addMessage(message({ id: "other", conversationId: alice, createdAt: 150, delivery: "received" }));
+
+    const summaries = history.conversations();
+    expect(reads).toEqual([bob, alice]);
+    expect(summaries.map((summary) => summary.id)).toEqual([alice, bob]);
+    expect(summaries[0]).toMatchObject({ unread: 1, lastMessage: { id: "other" } });
+    expect(summaries[1]).toMatchObject({ unread: 0, lastMessage: { id: "visible" } });
+  });
+
+  it("hydrates summaries without mixing reactions, receipts, or read states between conversations", async () => {
+    const history = new NdrHistory(new InMemoryStorageAdapter(), () => 1000);
+    await history.addMessage(message({ id: "shared", delivery: "received", sender: bob }));
+    await history.addMessage(message({ id: "shared", conversationId: alice }));
+    await history.addReaction(bob, { id: "r1", target: "shared", content: "+", sender: alice });
+    await history.addReaction(bob, { id: "r2", target: "shared", content: "+", sender: alice });
+    await history.addReaction(alice, { id: "r3", target: "shared", content: "-", sender: bob });
+    await history.addReceipt(bob, ["shared"], "seen");
+    await history.addReceipt(alice, ["shared"], "seen");
+    await history.markRead(alice, 100);
+
+    const summaries = history.conversations();
+    expect(summaries.map((summary) => summary.id)).toEqual([bob, alice]);
+    expect(summaries[0]).toMatchObject({
+      unread: 1,
+      lastMessage: { delivery: "received", reactions: { "+": [alice] } },
+    });
+    expect(summaries[1]).toMatchObject({
+      unread: 0,
+      lastMessage: { delivery: "seen", reactions: { "-": [bob] } },
+    });
+    for (const summary of summaries) expect(summary.lastMessage).toEqual(history.messages(summary.id)[0]);
+  });
+
+  it("preserves nested group prefixes and message keys without including sibling groups", async () => {
+    const history = new NdrHistory(new InMemoryStorageAdapter(), () => 1000);
+    const parent = getNdrGroupConversationId("team");
+    const nested = getNdrGroupConversationId("team/room");
+    const sibling = getNdrGroupConversationId("team/roommate");
+
+    for (const id of ["team", "team/room", "team/roommate", "empty"]) {
+      await history.putGroup({
+        data: { id, name: id, members: [alice, bob], admins: [alice], createdAt: 50_000 },
+        revision: 1,
+        createdBy: alice,
+      });
+    }
+    await history.addMessage(message({ id: "nested/message", conversationId: nested, delivery: "received" }));
+    await history.addMessage(message({ id: "sibling", conversationId: sibling, createdAt: 200 }));
+    await history.addReaction(nested, { id: "nested/reaction", target: "nested/message", content: "+", sender: bob });
+    await history.addReceipt(nested, ["nested/message"], "seen");
+    await history.markRead(nested, 100);
+
+    const summaries = history.conversations();
+    expect(summaries.map((summary) => summary.id)).toEqual([parent, sibling, nested, "group:empty"]);
+    expect(summaries.find((summary) => summary.id === parent)).toMatchObject({
+      unread: 1,
+      lastMessage: { id: "sibling" },
+    });
+    expect(summaries.find((summary) => summary.id === nested)).toMatchObject({
+      type: "group",
+      groupId: "team/room",
+      unread: 0,
+      lastMessage: { id: "nested/message", delivery: "received", reactions: { "+": [bob] } },
+    });
+    expect(summaries.find((summary) => summary.id === sibling)?.lastMessage?.reactions).toEqual({});
+    expect(summaries.find((summary) => summary.id === "group:empty")?.lastMessage).toBeUndefined();
+    for (const summary of summaries) expect(summary.lastMessage).toEqual(history.messages(summary.id)[0]);
+  });
+
+  it("recomputes summaries at expiry and restores read markers, receipts, and nested reactions", async () => {
+    const storage = new InMemoryStorageAdapter();
+    let now = 1000;
+    const history = new NdrHistory(storage, () => now);
+    const conversationId = getNdrGroupConversationId("team/room");
+    await history.putGroup({
+      data: { id: "team/room", name: "Team", members: [alice, bob], admins: [alice], createdAt: 50_000 },
+      revision: 1,
+      createdBy: alice,
+    });
+    await history.addMessage(message({ id: "older", conversationId, createdAt: 100 }));
+    await history.addMessage(
+      message({ id: "expiring", conversationId, createdAt: 200, delivery: "received", expiresAt: 1500 }),
+    );
+    await history.addReaction(conversationId, { id: "r1", target: "older", content: "+", sender: bob });
+    await history.addReceipt(conversationId, ["older"], "seen");
+    await history.markRead(conversationId, 150);
+    expect(history.conversations().find((summary) => summary.id === conversationId)).toMatchObject({
+      unread: 1,
+      lastMessage: { id: "expiring" },
+    });
+
+    now = 1500;
+    const beforeRestore = history.conversations();
+    expect(beforeRestore.find((summary) => summary.id === conversationId)).toMatchObject({
+      unread: 0,
+      lastMessage: { id: "older", delivery: "seen", reactions: { "+": [bob] } },
+    });
+
+    const restored = new NdrHistory(storage, () => now);
+    await restored.restore();
+    expect(restored.conversations()).toEqual(beforeRestore);
+    expect(restored.lastRead(conversationId)).toBe(150);
+    expect(await storage.get(`app/messages/${conversationId}/expiring`)).toBeUndefined();
+    await restored.addMessage(message({ id: "already-read", conversationId, createdAt: 150, delivery: "received" }));
+    expect(restored.conversations().find((summary) => summary.id === conversationId)?.unread).toBe(0);
+    await restored.addMessage(message({ id: "unread", conversationId, createdAt: 151, delivery: "received" }));
+    expect(restored.conversations().find((summary) => summary.id === conversationId)?.unread).toBe(1);
+
+    await restored.removeGroup("team/room");
+    expect(restored.conversations()).toEqual([]);
+    expect(restored.lastRead(conversationId)).toBe(0);
+  });
+
+  it("refreshes scoped summaries on each history change without retaining removed or expired messages", async () => {
+    let now = 1000;
+    const history = new NdrHistory(new InMemoryStorageAdapter(), () => now);
+    const updates: ReturnType<NdrHistory["conversations"]>[] = [];
+    const subscription = history.changes$.subscribe(() => updates.push(history.conversations()));
+
+    try {
+      await history.addMessage(message({ delivery: "received", expiresAt: 1500 }));
+      expect(updates.at(-1)?.[0]).toMatchObject({ unread: 1, lastMessage: { id: "m1" } });
+      await history.markRead(bob, 100);
+      expect(updates.at(-1)?.[0]?.unread).toBe(0);
+      await history.addMessage(message({ id: "m2", createdAt: 200, delivery: "received", expiresAt: 1500 }));
+      expect(updates.at(-1)?.[0]).toMatchObject({ unread: 1, lastMessage: { id: "m2" } });
+
+      now = 1500;
+      // Expired-only conversations remain until their stored messages are purged.
+      expect(history.conversations()).toEqual([
+        { id: bob, type: "direct", groupId: undefined, lastMessage: undefined, unread: 0 },
+      ]);
+      await history.purgeExpired();
+      expect(updates.at(-1)).toEqual([]);
+      await history.addMessage(message({ id: "m3" }));
+      await history.clearConversation(bob);
+      expect(updates.at(-1)).toEqual([]);
+      expect(updates[1][0].lastMessage?.id).toBe("m1");
+    } finally {
+      subscription.unsubscribe();
+    }
+  });
 });
