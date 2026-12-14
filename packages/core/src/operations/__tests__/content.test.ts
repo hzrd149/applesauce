@@ -85,4 +85,17 @@ describe("includeContentHashtags", () => {
       }),
     );
   });
+
+  it("should include hashtags followed by punctuation", async () => {
+    const template = { kind: 1, content: "", tags: [] as string[][], created_at: 0 };
+    const step1 = await setContent("Loving #nostr. Thanks #growNostr!")(template);
+    expect(await includeContentHashtags()(step1)).toEqual(
+      expect.objectContaining({
+        tags: [
+          ["t", "nostr"],
+          ["t", "grownostr"],
+        ],
+      }),
+    );
+  });
 });

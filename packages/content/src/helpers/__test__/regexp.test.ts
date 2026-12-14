@@ -190,6 +190,18 @@ describe("Regular Expressions", () => {
       expect(matches[1][1]).toBe("привет");
     });
 
+    it("should match hashtags followed by punctuation", () => {
+      const text = 'I love #nostr. Also #bitcoin, #zaps! (#grownostr) "#plebs" #日本。';
+      const matches = Array.from(text.matchAll(Expressions.hashtag));
+      expect(matches.map((m) => m[1])).toEqual(["nostr", "bitcoin", "zaps", "grownostr", "plebs", "日本"]);
+    });
+
+    it("should not match hashtags that continue past punctuation", () => {
+      const text = "#foo-bar #foo_bar #foo.bar #foo's";
+      const matches = Array.from(text.matchAll(Expressions.hashtag));
+      expect(matches).toHaveLength(0);
+    });
+
     it("should not match hashtags in URLs", () => {
       const text =
         "testing urls wss://relay.damus.io ircs://irc.zeronode.net:6697/#nostr https://github.com/hzrd149/applesauce?tab=readme-ov-file#running-tests";
