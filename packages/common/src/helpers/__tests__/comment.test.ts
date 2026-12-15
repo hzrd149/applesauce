@@ -220,6 +220,26 @@ describe("getCommentAddressPointer", () => {
     });
   });
 
+  it("should ignore an unsafe relay hint in the E tag", () => {
+    expect(
+      getCommentAddressPointer(
+        [
+          ["A", "30000:e4336cd525df79fa4d3af364fd9600d4b10dce4215aa4c33ed77ea0842344b10:list"],
+          ["E", "86c0b95589b016ffb703bfc080d49e54106e74e2d683295119c3453e494dbe6f", "https://example.com/"],
+          ["K", "30000"],
+        ],
+        true,
+      ),
+    ).toEqual({
+      type: "address",
+      id: "86c0b95589b016ffb703bfc080d49e54106e74e2d683295119c3453e494dbe6f",
+      kind: 30000,
+      pubkey: "e4336cd525df79fa4d3af364fd9600d4b10dce4215aa4c33ed77ea0842344b10",
+      identifier: "list",
+      relay: undefined,
+    });
+  });
+
   it("should return A tag kind over K tag", () => {
     // root
     expect(

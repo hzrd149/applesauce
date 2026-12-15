@@ -79,13 +79,17 @@ export function getCommentAddressPointer(tags: string[][], root = false): Commen
 
     const addressPointer = getAddressPointerFromATag(aTag);
     if (!addressPointer) return null;
+
+    // The A tag hint is already checked by getAddressPointerFromATag, so only the E tag fallback needs it here
+    const eTagRelay = eTag?.[2] && isSafeRelayURL(eTag[2]) ? eTag[2] : undefined;
+
     const pointer: CommentAddressPointer = {
       type: "address",
       id: eTag?.[1],
       pubkey: addressPointer.pubkey,
       identifier: addressPointer.identifier,
       kind: addressPointer.kind || parseInt(kind),
-      relay: addressPointer.relays?.[0] || eTag?.[2],
+      relay: addressPointer.relays?.[0] || eTagRelay,
     };
 
     return pointer;
