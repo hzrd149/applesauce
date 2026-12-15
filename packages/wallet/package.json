@@ -1,6 +1,6 @@
 {
   "name": "applesauce-wallet",
-  "version": "7.1.1",
+  "version": "7.1.2",
   "description": "NIP-60 Cashu wallet and NIP-61 nutzaps for applesauce",
   "type": "module",
   "main": "dist/index.js",
@@ -98,7 +98,7 @@
     "@gandlaf21/bc-ur": "^1.1.12",
     "applesauce-actions": "^7.1.0",
     "applesauce-common": "^7.1.0",
-    "applesauce-core": "^7.1.0",
+    "applesauce-core": "^7.2.0",
     "applesauce-loaders": "^7.1.0",
     "rxjs": "^7.8.2"
   },
@@ -108,8 +108,8 @@
   },
   "devDependencies": {
     "@hirez_io/observer-spy": "^2.2.0",
-    "applesauce-relay": "^7.1.0",
-    "applesauce-signers": "^7.1.0",
+    "applesauce-relay": "^7.3.0",
+    "applesauce-signers": "^7.4.0",
     "rimraf": "^6.1.4",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

@@ -1,5 +1,22 @@
 # applesauce-core
 
+## 7.2.0
+
+### Minor Changes
+
+- 00eae25: Add `addAndTagsToOrTags` filter helper that copies NIP-91 AND tag values into OR tags for relays without NIP-91
+- 00eae25: Add `hasAndTags` filter helper to check if a filter uses NIP-91 AND tags
+
+### Patch Changes
+
+- ce1983f: Speed up `mergeFilters` when merging large author, ID, kind, or tag lists.
+- f4f1d48: Recognize hashtags next to emoji, Markdown emphasis, localized quotes, and fullwidth punctuation.
+- 1b273b8: Match hashtags that are followed by punctuation such as `#nostr.` or `(#nostr)`
+- f4f1d48: Exclude URL fragments and Markdown anchor destinations when detecting hashtags.
+- b75a475: Reduce allocation when validating hexadecimal event IDs and public keys.
+- 98f07c6: Reduce CPU and temporary allocations for single-filter in-memory event queries while preserving subclass behavior and isolated results.
+- b75a475: Reduce allocation when extracting a filename from a URL object.
+
 ## 7.1.3
 
 ### Patch Changes

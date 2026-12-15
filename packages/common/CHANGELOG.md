@@ -1,5 +1,16 @@
 # applesauce-common
 
+## 7.1.3
+
+### Patch Changes
+
+- 3779b21: Ignore unsafe `E` tag relay hints in `getCommentAddressPointer`, matching `getCommentEventPointer`
+- f4f1d48: Reflect missing tags in the return type of `getHashtagTag`.
+- 42ae215: Skip custom emoji parsing for reaction content shorter than three characters.
+- 42ae215: Parse NIP-10 thread references in one pass without allocating intermediate tag arrays.
+- Updated dependencies
+  - applesauce-core@7.2.0
+
 ## 7.1.2
 
 ### Patch Changes

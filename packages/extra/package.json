@@ -1,6 +1,6 @@
 {
   "name": "applesauce-extra",
-  "version": "7.5.0",
+  "version": "7.5.1",
   "description": "Optional applesauce modules for messaging, third-party services, spam filtering, and napplet hosting",
   "type": "module",
   "main": "dist/index.js",
@@ -84,15 +84,15 @@
   ],
   "dependencies": {
     "@noble/hashes": "^2.5.0",
-    "applesauce-core": "^7.1.3",
+    "applesauce-core": "^7.2.0",
     "rxjs": "^7.8.2"
   },
   "optionalDependencies": {
     "applesauce-actions": "^7.1.1",
     "applesauce-common": "^7.1.2",
     "applesauce-loaders": "^7.4.0",
-    "applesauce-relay": "^7.2.0",
-    "applesauce-signers": "^7.3.0",
+    "applesauce-relay": "^7.3.0",
+    "applesauce-signers": "^7.4.0",
     "blossom-client-sdk": "^5.2.1"
   },
   "peerDependencies": {

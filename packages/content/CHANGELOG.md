@@ -1,5 +1,14 @@
 # applesauce-content
 
+## 7.1.1
+
+### Patch Changes
+
+- 5a14341: Reduce text content parsing overhead while preserving nested tree traversal and callback mutations.
+- f4f1d48: Render hashtags even when the event has no matching `t` tag.
+- Updated dependencies
+  - applesauce-core@7.2.0
+
 ## 7.1.0
 
 ### Patch Changes

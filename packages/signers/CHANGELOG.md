@@ -1,5 +1,19 @@
 # applesauce-signer
 
+## 7.4.0
+
+### Minor Changes
+
+- 2ec648c: Make `ExtensionSigner` bind to the first pubkey it gets and reject events signed after the user switches accounts in the extension
+- 2ec648c: Add `ExtensionSigner.SUPPORTED` getter to check if a NIP-07 extension is injected
+- 2ec648c: Add `PasskeySigner` that derives a nostr key from a passkey using the WebAuthn PRF extension
+
+### Patch Changes
+
+- 2ec648c: Fix `NostrConnectSigner.logout` not sending the logout request for sessions restored from storage
+- Updated dependencies
+  - applesauce-core@7.2.0
+
 ## 7.3.0
 
 ### Minor Changes

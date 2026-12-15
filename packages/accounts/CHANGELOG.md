@@ -1,5 +1,18 @@
 # applesauce-accounts
 
+## 7.2.0
+
+### Minor Changes
+
+- 2ec648c: Add `PasskeyAccount` that saves only the passkey id and restores locked
+- 2ec648c: Add `AccountManager.persistPlaintextKeys` option to keep private key and seed word accounts out of saved state
+
+### Patch Changes
+
+- Updated dependencies
+  - applesauce-signers@7.4.0
+  - applesauce-core@7.2.0
+
 ## 7.1.0
 
 ### Minor Changes

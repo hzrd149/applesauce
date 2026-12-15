@@ -1,5 +1,13 @@
 # applesauce-wallet
 
+## 7.1.2
+
+### Patch Changes
+
+- 73a2f3b: Reduce temporary allocations when calculating per-mint wallet balances.
+- Updated dependencies
+  - applesauce-core@7.2.0
+
 ## 7.1.1
 
 ### Patch Changes

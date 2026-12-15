@@ -1,5 +1,21 @@
 # applesauce-relay
 
+## 7.3.0
+
+### Minor Changes
+
+- 00eae25: Drop events that do not match the NIP-91 AND tags of a request or sync filter
+- 00eae25: Send NIP-91 AND tag values as OR tag values in `REQ`, `COUNT` and `NEG-OPEN` so relays without NIP-91 return a superset
+
+### Patch Changes
+
+- 653d22e: Preserve existing OR tag constraints in legacy relay requests
+- 7875c37: Normalize COUNT HLL replies without decoding and re-encoding their registers.
+- 653d22e: Isolate relay search results from local AND tag matching
+- 653d22e: Honor custom AND tag selectors before storing synced events
+- Updated dependencies
+  - applesauce-core@7.2.0
+
 ## 7.2.0
 
 ### Minor Changes

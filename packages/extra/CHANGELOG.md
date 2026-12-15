@@ -1,5 +1,15 @@
 # applesauce-extra
 
+## 7.5.1
+
+### Patch Changes
+
+- 2eb2278: Update the dependencies used by applesauce-extra and support group delivery with nostr-double-ratchet 0.0.190.
+- 73a2f3b: Reduce temporary byte-buffer allocations when hashing nspam features.
+- 295915e: Speed up NDR conversation summaries by reading messages and reactions from per-refresh scoped history records.
+- Updated dependencies
+  - applesauce-core@7.2.0
+
 ## 7.5.0
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 {
   "name": "applesauce-core",
-  "version": "7.1.3",
+  "version": "7.2.0",
   "description": "Reactive in-memory event store, helpers, and models for building nostr apps",
   "type": "module",
   "main": "dist/index.js",

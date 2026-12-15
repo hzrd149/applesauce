@@ -1,5 +1,13 @@
 # applesauce-loaders
 
+## 7.4.1
+
+### Patch Changes
+
+- 7875c37: Reduce tag-value loader deduplication and inflight request key overhead.
+- Updated dependencies
+  - applesauce-core@7.2.0
+
 ## 7.4.0
 
 ### Minor Changes
