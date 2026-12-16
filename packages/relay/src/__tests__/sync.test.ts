@@ -1,7 +1,9 @@
 import type { Filter } from "applesauce-core/helpers/filter";
 import { subscribeSpyTo } from "@hirez_io/observer-spy";
 import type { NostrEvent } from "applesauce-core/helpers";
-import { defer, of, Subject } from "rxjs";
+import { EventStore } from "applesauce-core";
+import { getSeenRelays } from "applesauce-core/helpers/relays";
+import { defer, of, Subject, throwError } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WS } from "vitest-websocket-mock";
 
@@ -331,5 +333,43 @@ describe("sync scheduler", () => {
     await spy.onError();
     expect(spy.getError()).toBeInstanceOf(RangeError);
     expect(negotiate).not.toHaveBeenCalled();
+  });
+
+  it("marks the relay as seen on local events it already has", async () => {
+    const shared = event(800);
+    const localOnly = event(801);
+    vi.spyOn(relay, "negentropy").mockReturnValue(of({ have: [localOnly.id], need: [] }));
+
+    const spy = subscribeSpyTo(relay.sync([shared, localOnly], {}, SyncDirection.RECEIVE));
+    await spy.onComplete();
+
+    expect(spy.getValues()).toEqual([]);
+    expect(getSeenRelays(shared)).toEqual(new Set([relay.url]));
+    expect(getSeenRelays(localOnly)).toBeUndefined();
+  });
+
+  it("marks shared events in an event store", async () => {
+    const store = new EventStore({ verifyEvent: () => true });
+    const shared = store.add(event(810))!;
+    const localOnly = store.add(event(811))!;
+    const negotiate = vi.spyOn(relay, "negentropy").mockReturnValue(of({ have: [localOnly.id], need: [] }));
+
+    const spy = subscribeSpyTo(relay.sync(store, { kinds: [1] }, SyncDirection.RECEIVE));
+    await spy.onComplete();
+
+    // The negotiation runs on a snapshot of the store's inventory
+    expect(negotiate.mock.calls[0][0]).toHaveLength(2);
+    expect(getSeenRelays(shared)).toEqual(new Set([relay.url]));
+    expect(getSeenRelays(localOnly)).toBeUndefined();
+  });
+
+  it("marks nothing when the negotiation fails", async () => {
+    const shared = event(820);
+    vi.spyOn(relay, "negentropy").mockReturnValue(throwError(() => new Error("negotiation failed")));
+
+    const spy = subscribeSpyTo(relay.sync([shared], {}, SyncDirection.RECEIVE), { expectErrors: true });
+    await spy.onError();
+
+    expect(getSeenRelays(shared)).toBeUndefined();
   });
 });

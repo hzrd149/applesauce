@@ -1,4 +1,4 @@
-import { IAsyncEventStoreRead, IEventStoreRead, logger } from "applesauce-core";
+import { IAsyncEventStoreRead, IEventStoreRead, logger, type SyncPair } from "applesauce-core";
 import { type Filter } from "applesauce-core/helpers";
 import { nanoid } from "nanoid";
 import {
@@ -44,16 +44,21 @@ export class NegentropyError extends Error {
   }
 }
 
+/** Loads the id and created_at pairs of the events in a store that match a filter */
+export async function loadSyncPairs(
+  store: IEventStoreRead | IAsyncEventStoreRead,
+  filter: Filter,
+): Promise<SyncPair[]> {
+  return store.getSyncPairs ? store.getSyncPairs(filter) : store.getByFilters(filter);
+}
+
 /** Creates a NegentropyStorageVector from an event store and filter */
 export async function buildStorageFromFilter(
   store: IEventStoreRead | IAsyncEventStoreRead,
   filter: Filter,
 ): Promise<NegentropyStorageVector> {
-  const storage = new NegentropyStorageVector();
-  const pairs = await (store.getSyncPairs ? store.getSyncPairs(filter) : store.getByFilters(filter));
-  for (const pair of pairs) storage.insert(pair.created_at, pair.id);
-  storage.seal();
-  return storage;
+  const pairs = await loadSyncPairs(store, filter);
+  return buildStorageVector(pairs);
 }
 
 /** Creates a NegentropyStorageVector from an array of items */

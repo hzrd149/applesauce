@@ -415,8 +415,8 @@ function storeRelayEvents(ctx: RelayLoadContext, entry: SyncRelayStatus): Operat
     events$.pipe(
       mapEventsToStore(ctx.eventStore),
       mergeMap((event) => {
-        // A negentropy sync reconciles events by id, so an event may belong to a relay even when it
-        // was not fetched from it with a REQ
+        // Record the relay on every delivered event. Events a negentropy sync found on both sides are
+        // never delivered, so Relay.sync marks those itself
         addSeenRelay(event, entry.relay);
 
         const isNew = ctx.run.recordEvent(entry, event);

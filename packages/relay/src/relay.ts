@@ -1,4 +1,4 @@
-import { logger } from "applesauce-core";
+import { logger, type SyncPair } from "applesauce-core";
 import { addSeenRelay } from "applesauce-core/helpers/relays";
 import { kinds, KnownEvent, NostrEvent } from "applesauce-core/helpers/event";
 import { compileFilter, compileFilters, Filter, hasAndTags } from "applesauce-core/helpers/filter";
@@ -54,7 +54,7 @@ import {
 } from "rxjs";
 import { webSocket, WebSocketSubject, WebSocketSubjectConfig } from "rxjs/webSocket";
 
-import { buildStorageFromFilter, buildStorageVector, negentropySync } from "./negentropy.js";
+import { buildStorageFromFilter, buildStorageVector, loadSyncPairs, negentropySync } from "./negentropy.js";
 import { fromAbortSignal } from "./helpers/abort.js";
 import { describeWireRequest, truncateForLog } from "./helpers/auth-log.js";
 import { parseRelayCountResponse, RelayCountResponseError } from "./helpers/count.js";
@@ -1606,7 +1606,11 @@ export class Relay {
   }
 
   /** Negentropy sync event ids with the relay and an event store */
-  negentropy(store: NegentropyReadStore, filter: Filter, opts?: NegentropyOptions): Observable<NegentropyRound> {
+  negentropy(
+    store: NegentropyReadStore | SyncPair[],
+    filter: Filter,
+    opts?: NegentropyOptions,
+  ): Observable<NegentropyRound> {
     const id = opts?.id ?? nanoid();
     const interaction = defer(async () => {
       if ((await this.getSupported())?.includes(77) === false) throw new Error("Relay does not support NIP-77");
@@ -2022,16 +2026,44 @@ export class Relay {
         return concat(transfer$, retry$);
       });
 
+    // Marks the relay as seen on the local events it already shares, since negentropy never transfers them
+    const markSharedEvents = async (inventory: SyncPair[], localOnlyIds: Set<string>) => {
+      const sharedIds = inventory.filter((pair) => !localOnlyIds.has(pair.id)).map((pair) => pair.id);
+      if (sharedIds.length === 0) return;
+
+      const sharedEvents = await getEvents(sharedIds);
+      for (const event of sharedEvents) addSeenRelay(event, this.url);
+    };
+
     // Negotiate which event ids each side is missing. Deferred so a transport reconnect starts a fresh negotiation
     // under a new id, while an auth retry inside syncAuth reuses this one
     return defer(() => {
       const id = nanoid();
-      return this.negentropy(store, filters, { id }).pipe(
-        // Run an auth phase if the relay refuses the negotiation, then reopen it under the same id
-        syncAuth<NegentropyRound>(
-          () => ({ verb: "NEG-OPEN", id, filter: buildWireFilter(filters) }),
-          () => true,
-        ),
+
+      // Snapshot the local inventory so the shared ids are computed from exactly what was negotiated
+      const inventory$ = Array.isArray(store) ? of(store) : from(loadSyncPairs(store, filters));
+
+      return inventory$.pipe(
+        switchMap((inventory) => {
+          const localOnlyIds = new Set<string>();
+
+          const rounds$ = this.negentropy(inventory, filters, { id }).pipe(
+            // Run an auth phase if the relay refuses the negotiation, then reopen it under the same id
+            syncAuth<NegentropyRound>(
+              () => ({ verb: "NEG-OPEN", id, filter: buildWireFilter(filters) }),
+              () => true,
+            ),
+            // Collect the ids only the local store has across every round
+            tap(({ have }) => {
+              for (const eventId of have) localOnlyIds.add(eventId);
+            }),
+          );
+
+          // The negotiation only completes after its terminal round, so a failed or cancelled sync marks nothing
+          const markShared$ = defer(() => markSharedEvents(inventory, localOnlyIds)).pipe(ignoreElements());
+
+          return concat(rounds$, markShared$);
+        }),
       );
     }).pipe(
       // Expand each round into its transfers: one per event to send, one per batch of ids to request. The two lanes
