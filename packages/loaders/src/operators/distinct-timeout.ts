@@ -9,7 +9,7 @@ export function distinctTimeout<T>(keyFn: (value: T) => string, ttl = 1000): Ope
     source.pipe(
       filter((value) => {
         const key = keyFn(value);
-        if (seen.has(key)) return false;
+        if (seen.get(key) !== undefined) return false;
         else {
           seen.set(key, Date.now());
           return true;
