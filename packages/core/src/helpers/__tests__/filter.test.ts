@@ -25,6 +25,33 @@ beforeEach(() => {
 
 describe.each(implementations)("$name", ({ matchFilter, matchFilters }) => {
   describe("matchFilter- Basic Functionality", () => {
+    it("rejects an explicitly empty OR selector", () => {
+      const event = user1.note("Test", { tags: [["t", "meme"]] });
+
+      expect(matchFilter({}, event)).toBe(true);
+      expect(matchFilter({ "#t": undefined }, event)).toBe(true);
+      expect(matchFilter({ "#t": [] }, event)).toBe(false);
+      expect(matchFilter({ "#t": [] }, user1.note("No tags"))).toBe(false);
+      expect(matchFilter({ "&t": ["meme"], "#t": [] }, event)).toBe(false);
+      expect(matchFilter({ "&t": [], "#t": [] }, event)).toBe(false);
+      expect(matchFilter({ "#t": ["meme"] }, event)).toBe(true);
+      expect(matchFilter({ "#t": ["cat"] }, event)).toBe(false);
+    });
+
+    it("honors zero and inclusive time bounds", () => {
+      const event = user1.note("Test", { created_at: 42 });
+      const epoch = user1.note("Epoch", { created_at: 0 });
+
+      expect(matchFilter({}, event)).toBe(true);
+      expect(matchFilter({ until: 0 }, event)).toBe(false);
+      expect(matchFilter({ since: 0, until: 0 }, epoch)).toBe(true);
+      expect(matchFilter({ since: 1 }, epoch)).toBe(false);
+      expect(matchFilter({ since: 0 }, event)).toBe(true);
+      expect(matchFilter({ since: 42, until: 42 }, event)).toBe(true);
+      expect(matchFilter({ since: 43 }, event)).toBe(false);
+      expect(matchFilter({ until: 41 }, event)).toBe(false);
+    });
+
     it("should match event by kind", () => {
       const event = user1.note("Test");
       expect(matchFilter({ kinds: [kinds.ShortTextNote] }, event)).toBe(true);
@@ -598,6 +625,19 @@ describe("hasAndTags", () => {
 
 describe("addAndTagsToOrTags", () => {
   const { addAndTagsToOrTags } = filterHelpers;
+
+  it("expands an empty OR selector without changing the original local filter", () => {
+    const filter: Filter = { "&t": ["meme"], "#t": [] };
+    const expanded = addAndTagsToOrTags(filter);
+    const event = new FakeUser().note("Test", { tags: [["t", "meme"]] });
+
+    expect(expanded).toEqual({ "&t": ["meme"], "#t": ["meme"] });
+    expect(filter).toEqual({ "&t": ["meme"], "#t": [] });
+    expect(filterHelpers.matchFilter(filter, event)).toBe(false);
+    expect(filterHelpers.compileFilter(filter)(event)).toBe(false);
+    expect(filterHelpers.matchFilter(expanded, event)).toBe(true);
+    expect(filterHelpers.compileFilter(expanded)(event)).toBe(true);
+  });
 
   it("should add AND tag values to OR tags", () => {
     expect(addAndTagsToOrTags({ kinds: [1], "&t": ["meme", "cat"] })).toEqual({
