@@ -174,6 +174,8 @@ eventStore.add(updated);
 
 A filters subscription takes a filter(s) and returns all events that match and notifies you when there are new events
 
+Tag filters support ASCII single-letter names, such as `#t`, `#p`, and `&t`. Multi-character filter keys such as `#title` are unsupported; use [raw tag helpers](./helpers.md#events) to read those tags directly from an event.
+
 ```ts
 const sub = eventStore.filters({ kinds: [1] }).subscribe((event) => {
   console.log("Found text note", event);
@@ -207,24 +209,17 @@ The AND operator (`&`) takes precedence over OR (`#`), and any tag values used i
 
 ### Timelines
 
-A timeline subscription takes a filter(s) and returns a sorted array of events that match the filter(s)
+A timeline subscription emits an initial snapshot, then updates as matching events are inserted or removed. See [timeline options and ordering](./models.md#timeline-snapshots) for snapshot scheduling and equal-timestamp behavior.
 
 ```ts
-const timeline = eventStore.timeline({ kinds: [1] }).subscribe((events) => {
-  console.log(events);
-});
+eventStore.timeline({ kinds: [1] }).subscribe(console.log);
 
-// or if you only want to subscribe to future events
-const timeline = eventStore.timeline({ kinds: [1] }, true).subscribe((events) => {
-  console.log("New events:", events);
-});
-
-// fetch some events using another library
-fetchEvents({ kinds: [1, 0] }, (event) => {
-  // timeline will update for each new event
-  eventStore.add(event);
-});
+// Retain profile history before adding events to the store
+eventStore.keepOldVersions = true;
+eventStore.timeline({ kinds: [0] }, { includeOldVersion: true }).subscribe(console.log);
 ```
+
+`includeOldVersion` includes versions already retained by the store; it does not make the subscription future-only.
 
 ### Addressable Events
 
@@ -541,7 +536,7 @@ const article = eventStore.getReplaceable(30023, "pubkey...", "my-article");
 
 ### getReplaceableHistory
 
-Get all versions of a replaceable event (only available when `keepOldVersions` is `true`):
+Get the retained versions of a replaceable event. By default, the store keeps only the winning version, which is still available through this method. Set `keepOldVersions` to `true` before adding events to retain older versions; enabling it later cannot recover discarded history.
 
 ```ts
 eventStore.keepOldVersions = true;

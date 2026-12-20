@@ -19,7 +19,7 @@ profile?.picture; // picture, then the deprecated image field
 profile?.lightningAddress; // lud16, then lud06
 ```
 
-The cast also exposes `name`, `about`, `banner`, `website`, `dnsIdentity` (the NIP-05 identifier), `bot`, `birthday`, `languages`, `hashtags`, and the raw parsed `metadata`. `pictureMetadata` and `bannerMetadata` return the matching `imeta` attachment when the event has one.
+The cast also exposes `name`, `about`, `banner`, `website`, `dnsIdentity` (the NIP-05 identifier), `bot`, `birthday`, `languages`, `hashtags`, and the parsed and normalized `metadata`. `pictureMetadata` and `bannerMetadata` return the matching `imeta` attachment when the event has one.
 
 Chain into the observable when you only need one field:
 
@@ -65,10 +65,12 @@ const fresh = await ProfileFactory.create().override({ name: "bob" }).sign(signe
 
 Helpers in `applesauce-core/helpers` work on raw events:
 
-- `getProfileContent(event)` parses and caches the JSON content, returning `undefined` for invalid JSON
+- `getProfileContent(event)` parses, normalizes, and caches the JSON content, returning `undefined` for invalid JSON
 - `isValidProfile(event)` checks that the event is a kind 0 with valid JSON content
 - `getDisplayName(profile, fallback?)` returns `display_name`, `name`, or the fallback; passing an event falls back to a shortened npub
 - `getProfilePicture(profile, fallback?)` returns `picture` or `image`, or the fallback
+
+`getProfileContent` prefixes a nonempty website with `https://` unless it starts with lowercase `http`, and converts a truthy non-string `nip05` value to a string. The parsed result is cached; the original `event.content` stays unchanged. This is field normalization, not URL validation.
 
 ```ts
 if (isValidProfile(event)) {
@@ -82,4 +84,4 @@ if (isValidProfile(event)) {
 - Use `profile.displayName` or `getDisplayName` rather than reading `name` directly, since many profiles only set one of the fields
 - Always pass a fallback picture, since many profiles have none
 - Use `UpdateProfile` for edits so fields you don't change are preserved
-- Use `user.profile$` in UI and `eventStore.profile()` when you only need the plain JSON
+- Use `user.profile$` in UI and `eventStore.profile()` when you only need the parsed metadata

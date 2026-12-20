@@ -52,7 +52,7 @@ export type ProfileContent = {
 /** Type for validated profile events */
 export type ProfileEvent = KnownEvent<kinds.Metadata>;
 
-/** Returns the parsed profile content for a kind 0 event */
+/** Returns the parsed and normalized profile content for a kind 0 event */
 export function getProfileContent(event: ProfileEvent): ProfileContent;
 export function getProfileContent(event: NostrEvent): ProfileContent | undefined;
 export function getProfileContent(event: NostrEvent): ProfileContent | undefined {

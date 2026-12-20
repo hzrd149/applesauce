@@ -19,7 +19,7 @@ The [`applesauce-core`](https://applesauce.build/typedoc/modules/applesauce-core
 - [`markFromCache`](https://applesauce.build/typedoc/functions/applesauce-core.Helpers.markFromCache.html) Marks an event as being from the cache
 - [`isFromCache`](https://applesauce.build/typedoc/functions/applesauce-core.Helpers.isFromCache.html) Checks if an event is marked from cache
 - [`getTagValue`](https://applesauce.build/typedoc/functions/applesauce-core.Helpers.getTagValue.html) Gets the value of the first tag matching the name
-- [`getIndexableTags`](https://applesauce.build/typedoc/functions/applesauce-core.Helpers.getIndexableTags.html) Get a `Set` of all indexable tags on the event
+- [`getIndexableTags`](https://applesauce.build/typedoc/functions/applesauce-core.Helpers.getIndexableTags.html) Gets a `Set` of `name:value` strings for ASCII single-letter tags (`a-z`, `A-Z`)
 
 ### Event relays
 
