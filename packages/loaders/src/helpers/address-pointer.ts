@@ -45,7 +45,7 @@ function groupBySharedValues(map: Map<string, Set<string>>): [string[], string[]
   const groups = new Map<string, [string[], string[]]>();
   for (const [key, values] of map) {
     const sorted = Array.from(values).sort();
-    const id = sorted.join(",");
+    const id = JSON.stringify(sorted);
     const group = groups.get(id);
     if (group) group[0].push(key);
     else groups.set(id, [[key], sorted]);

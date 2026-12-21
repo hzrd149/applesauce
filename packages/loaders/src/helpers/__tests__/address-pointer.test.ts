@@ -5,6 +5,37 @@ import { matchFilters } from "applesauce-core/helpers/filter";
 
 describe("address pointer helpers", () => {
   describe("createFiltersFromAddressPointers", () => {
+    it.each([
+      { name: "comma collision", pairs: [["x,y"], ["x", "y"]] },
+      { name: "empty identifier", pairs: [[",x"], ["", "x"]] },
+      {
+        name: "URL identifiers",
+        pairs: [["https://example.com/x,https://example.com/y"], ["https://example.com/x", "https://example.com/y"]],
+      },
+      {
+        name: "ordinary shared identifiers",
+        pairs: [
+          ["x", "y"],
+          ["x", "y"],
+        ],
+      },
+      { name: "quoted identifiers", pairs: [['x","y'], ["x", "y"]] },
+    ])("preserves exact expanded pairs for $name", ({ pairs }) => {
+      const pointers = pairs.flatMap((identifiers, index) =>
+        identifiers.map((identifier) => ({ kind: 30000, pubkey: (index ? "b" : "a").repeat(64), identifier })),
+      );
+      const filters = createFiltersFromAddressPointers(pointers);
+      const expanded = filters.flatMap((filter) =>
+        filter.kinds!.flatMap((kind) =>
+          filter.authors!.flatMap((pubkey) => filter["#d"]!.map((identifier) => [kind, pubkey, identifier])),
+        ),
+      );
+      const expected = pointers.map(({ kind, pubkey, identifier }) => [kind, pubkey, identifier]);
+      const sortedPairs = (values: (string | number)[][]) => values.map((pair) => JSON.stringify(pair)).sort();
+
+      expect(sortedPairs(expanded)).toEqual(sortedPairs(expected));
+    });
+
     it("should separate replaceable and parameterized replaceable pointers", () => {
       expect(
         createFiltersFromAddressPointers([
