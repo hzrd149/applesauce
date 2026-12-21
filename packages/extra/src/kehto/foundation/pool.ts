@@ -15,7 +15,10 @@ export interface KehtoPoolContext {
   timeout?: number;
 }
 
-/** Streams store matches and live relay events for filters, emitting "EOSE" once every relay has sent its stored events */
+/**
+ * Streams shared-store matches and emits "EOSE" when relay requests settle or time out
+ * @note EOSE can follow failed requests and does not end the live stream
+ */
 export function subscribeThroughStore(
   context: KehtoPoolContext,
   relays: string[],

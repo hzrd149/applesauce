@@ -27,6 +27,10 @@ The store, pool, accounts, relay lists, and approval UI belong to your applicati
 
 Reads leave encrypted content untouched unless the host sets `decrypt: true`; the [DM service](./messaging.md) requires this opt-in at creation. Outbox requests ignore napplet-supplied relay hints unless `allowRelayHints: true` is set, and Kehto only accepts hints when the host has [approval prompts](./hosting.md#approval-prompts) enabled. This option applies to the outbox service, not the runtime's low-level `relay` domain.
 
+`subscribeThroughStore` and `queryThroughStore` can return matching events already in the [shared store](./hosting.md#multiple-instances), including events loaded from other relays or napplets. Relay selection controls network requests; it does not restrict those cached matches by source.
+
+The store-backed subscription's `EOSE` ends the initial wait. It can follow relay errors or a timeout, so it does not confirm that every relay returned its stored events. The subscription stays live afterward; `queryThroughStore` can return cached matches even when relay requests fail.
+
 ## Service registry
 
 Construct only the services your app supports and supply the complete registry to your existing shell adapter:
