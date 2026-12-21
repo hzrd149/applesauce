@@ -79,6 +79,17 @@ describe("getByFilters", () => {
     expect((await database.getByFilters({ "&t": ["black", "white"] })).map((e) => e.id)).toEqual([both.id]);
   });
 
+  it("should match nothing for filters with an empty list", async () => {
+    const meme = user.note("meme", { tags: [["t", "meme"]] });
+    await database.add(meme);
+
+    await expect(database.getByFilters({ "#t": [] })).resolves.toEqual([]);
+    await expect(database.getByFilters([{ kinds: [] }, { "&t": [] }])).resolves.toEqual([]);
+    await expect(database.getSyncPairs({ authors: [] })).resolves.toEqual([]);
+    await expect(database.removeByFilters({ ids: [] })).resolves.toBe(0);
+    await expect(database.hasEvent(meme.id)).resolves.toBe(true);
+  });
+
   it("should throw for search filters", async () => {
     await expect(database.getByFilters({ search: "hello" } as any)).rejects.toThrow("Search is not supported");
   });

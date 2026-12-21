@@ -38,6 +38,29 @@ describe.each(implementations)("$name", ({ matchFilter, matchFilters }) => {
       expect(matchFilter({ "#t": ["cat"] }, event)).toBe(false);
     });
 
+    it("rejects an explicitly empty AND selector", () => {
+      const event = user1.note("Test", { tags: [["t", "meme"]] });
+
+      expect(matchFilter({ "&t": [] }, event)).toBe(false);
+      expect(matchFilter({ "&t": [], "#t": ["meme"] }, event)).toBe(false);
+      expect(matchFilter({ "&t": ["meme"], "&p": [] }, event)).toBe(false);
+    });
+
+    it("rejects explicitly empty ids, authors, and kinds", () => {
+      const event = user1.note("Test");
+
+      expect(matchFilter({ ids: [] }, event)).toBe(false);
+      expect(matchFilter({ authors: [] }, event)).toBe(false);
+      expect(matchFilter({ kinds: [] }, event)).toBe(false);
+    });
+
+    it("skips an OR selector emptied only by its NIP-91 AND values", () => {
+      const event = user1.note("Test", { tags: [["t", "a"]] });
+
+      expect(matchFilter({ "&t": ["a"], "#t": ["a"] }, event)).toBe(true);
+      expect(matchFilter({ "&t": ["a"], "#t": ["a"] }, user1.note("No tags"))).toBe(false);
+    });
+
     it("honors zero and inclusive time bounds", () => {
       const event = user1.note("Test", { created_at: 42 });
       const epoch = user1.note("Epoch", { created_at: 0 });
@@ -133,13 +156,13 @@ describe.each(implementations)("$name", ({ matchFilter, matchFilters }) => {
         expect(matchFilter({ "&t": ["meme"] }, event)).toBe(true);
       });
 
-      it("should handle empty AND array", () => {
+      it("should match nothing with an empty AND array", () => {
         const event = user1.note("Test", {
           tags: [["t", "meme"]],
         });
 
-        // Empty AND array should not filter anything
-        expect(matchFilter({ "&t": [] }, event)).toBe(true);
+        // NIP-01: an empty list matches no events
+        expect(matchFilter({ "&t": [] }, event)).toBe(false);
       });
     });
 
@@ -608,6 +631,31 @@ describe("mergeFilters", () => {
 
     result.authors!.push("changed");
     expect(filter).toEqual(original);
+  });
+});
+
+describe("isNeverMatchingFilter", () => {
+  const { isNeverMatchingFilter } = filterHelpers;
+
+  it("should detect empty lists", () => {
+    expect(isNeverMatchingFilter({ ids: [] })).toBe(true);
+    expect(isNeverMatchingFilter({ authors: [] })).toBe(true);
+    expect(isNeverMatchingFilter({ kinds: [] })).toBe(true);
+    expect(isNeverMatchingFilter({ "#t": [] })).toBe(true);
+    expect(isNeverMatchingFilter({ "&t": [] })).toBe(true);
+    expect(isNeverMatchingFilter({ kinds: [1], "#p": ["alice"], "&t": [] })).toBe(true);
+  });
+
+  it("should ignore absent and non-empty lists", () => {
+    expect(isNeverMatchingFilter({})).toBe(false);
+    expect(isNeverMatchingFilter({ since: 0 })).toBe(false);
+    expect(isNeverMatchingFilter({ "#t": ["a"] })).toBe(false);
+    expect(isNeverMatchingFilter({ "#t": undefined, "&t": undefined })).toBe(false);
+    expect(isNeverMatchingFilter({ kinds: [1], authors: ["alice"], ids: ["id"] })).toBe(false);
+  });
+
+  it("should only check the raw lists, not OR values left after NIP-91 AND values", () => {
+    expect(isNeverMatchingFilter({ "&t": ["a"], "#t": ["a"] })).toBe(false);
   });
 });
 

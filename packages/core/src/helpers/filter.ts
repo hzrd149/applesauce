@@ -44,11 +44,31 @@ export type Filter = CoreFilter & {
 };
 
 /**
+ * Checks if a filter has an empty list, which NIP-01 says matches no events
+ * @see https://github.com/nostr-protocol/nips/blob/master/01.md
+ */
+export function isNeverMatchingFilter(filter: Filter): boolean {
+  if (filter.ids?.length === 0 || filter.authors?.length === 0 || filter.kinds?.length === 0) return true;
+
+  // Only the raw tag lists count, an OR list emptied by its NIP-91 AND values still matches
+  for (const key in filter) {
+    if (key[0] !== "#" && key[0] !== "&") continue;
+
+    const values = filter[key as `#${string}`];
+    if (values?.length === 0) return true;
+  }
+
+  return false;
+}
+
+/**
  * Copied from nostr-tools and modified to use {@link getIndexableTags}
  * Extended to support NIP-91 AND operator with `&` prefix
  * @see https://github.com/nbd-wtf/nostr-tools/blob/a61cde77eacc9518001f11d7f67f1a50ae05fd80/filter.ts
  */
 export function matchFilter<E extends StoreEvent = NostrEvent>(filter: Filter, event: E): boolean {
+  if (isNeverMatchingFilter(filter)) return false;
+
   if (filter.ids && filter.ids.indexOf(event.id) === -1) return false;
   if (filter.kinds && filter.kinds.indexOf(event.kind) === -1) return false;
   if (filter.authors && filter.authors.indexOf(event.pubkey) === -1) return false;
@@ -61,7 +81,7 @@ export function matchFilter<E extends StoreEvent = NostrEvent>(filter: Filter, e
     if (f[0] === "&") {
       let tagName = f.slice(1);
       let values = (filter as Filter)[f as `&${string}`];
-      if (values && values.length > 0) {
+      if (values) {
         const tags = getIndexableTags(event);
         // ALL values must be present (AND logic)
         for (const value of values) {
@@ -80,8 +100,6 @@ export function matchFilter<E extends StoreEvent = NostrEvent>(filter: Filter, e
       let tagName = f.slice(1);
       let values = filter[f as `#${string}`];
       if (values) {
-        if (values.length === 0) return false;
-
         // Check if there's a corresponding AND filter for this tag
         const andKey = `&${tagName}` as `&${string}`;
         const andValues = (filter as Filter)[andKey];
@@ -165,6 +183,8 @@ function compileList<T>(values: T[]): (value: T) => boolean {
  * @note The matcher is a snapshot of the filter, later changes to the filter are not seen
  */
 export function compileFilter<E extends StoreEvent = NostrEvent>(filter: Filter): FilterMatcher<E> {
+  if (isNeverMatchingFilter(filter)) return () => false;
+
   const checks: FilterMatcher<E>[] = [];
 
   if (filter.ids) {
@@ -208,7 +228,6 @@ export function compileFilter<E extends StoreEvent = NostrEvent>(filter: Filter)
     if (key[0] !== "#") continue;
     const values = filter[key as `#${string}`];
     if (!values) continue;
-    if (values.length === 0) return () => false;
 
     const name = key.slice(1);
     const and = filter[`&${name}` as `&${string}`];

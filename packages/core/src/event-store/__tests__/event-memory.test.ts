@@ -14,9 +14,15 @@ beforeEach(() => {
   user2 = new FakeUser();
 });
 
-describe("EventMemory - Empty OR selectors", () => {
+describe("EventMemory - Empty selectors", () => {
   it.each<Filter>([
     { "#t": [] },
+    { "&t": [] },
+    { "&t": [], "#t": ["meme"] },
+    { "&t": ["meme"], "&T": [] },
+    { ids: [] },
+    { authors: [] },
+    { kinds: [] },
     { "#t": [], "&t": ["meme"] },
     { "#t": [], "&t": [] },
     { "#t": ["meme"], "#p": [] },
@@ -48,7 +54,6 @@ describe("EventMemory - Empty OR selectors", () => {
     {},
     { "#t": undefined },
     { "#t": ["meme"] },
-    { "&t": [] },
     { "&t": ["meme"], "#t": ["meme"] },
     { "&t": ["meme"], "#t": ["meme", "cat"] },
   ])("preserves absent selectors and NIP-91 overlap in %j", (filter) => {
@@ -1371,7 +1376,7 @@ describe("EventMemory - NIP-91 AND Operator", () => {
   });
 
   describe("edge cases", () => {
-    it("should handle empty AND array", () => {
+    it("should match nothing with an empty AND array", () => {
       const event1 = user1.note("Test", { tags: [["t", "meme"]] });
       eventMemory.add(event1);
 
@@ -1380,8 +1385,8 @@ describe("EventMemory - NIP-91 AND Operator", () => {
         "&t": [],
       });
 
-      // Empty AND array should not filter anything
-      expect(results).toHaveLength(1);
+      // NIP-01: an empty list matches no events
+      expect(results).toHaveLength(0);
     });
 
     it("should handle AND on non-existent tag type", () => {

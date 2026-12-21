@@ -83,6 +83,15 @@ describe("add", () => {
 });
 
 describe("removeByFilters", () => {
+  it("should not remove events for filters with an empty list", async () => {
+    const event = user.note("Hello World");
+    await database.add(event);
+
+    await expect(database.removeByFilters([{ kinds: [] }, { authors: [] }])).resolves.toBe(0);
+    await expect(database.getByFilters({ ids: [] })).resolves.toEqual([]);
+    await expect(database.hasEvent(event.id)).resolves.toBe(true);
+  });
+
   it("should remove search content for removed events", async () => {
     const searchable = new LibsqlEventDatabase(`file:${join(tempDir, "search.db")}`, { search: true });
     await searchable.initialize();

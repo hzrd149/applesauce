@@ -1,12 +1,19 @@
 import { logger, type SyncPair } from "applesauce-core";
 import { addSeenRelay } from "applesauce-core/helpers/relays";
 import { kinds, KnownEvent, NostrEvent } from "applesauce-core/helpers/event";
-import { compileFilter, compileFilters, Filter, hasAndTags } from "applesauce-core/helpers/filter";
+import {
+  compileFilter,
+  compileFilters,
+  Filter,
+  hasAndTags,
+  isNeverMatchingFilter,
+} from "applesauce-core/helpers/filter";
 import { ensureHttpURL, normalizeURL } from "applesauce-core/helpers/url";
 import { mapEventsToStore } from "applesauce-core/observable";
 import { nanoid } from "nanoid";
 import { makeAuthEvent } from "nostr-tools/nip42";
 import {
+  asapScheduler,
   BehaviorSubject,
   catchError,
   combineLatest,
@@ -38,6 +45,7 @@ import {
   ReplaySubject,
   retry,
   RetryConfig,
+  scheduled,
   share,
   shareReplay,
   startWith,
@@ -1228,11 +1236,23 @@ export class Relay {
       };
 
       const control = input.pipe(
-        switchMap((requested) => {
+        switchMap((inputFilters) => {
+          // NIP-01: a filter with an empty list matches no events, so it is never sent to the relay
+          const requested = inputFilters.filter((candidate) => !isNeverMatchingFilter(candidate));
+
           const nativeAnd = this.information?.supported_nips?.includes(91);
           const filters = nativeAnd ? requested : requested.map(buildWireFilter);
           const open = { type: "OPEN", id, filters, from: this.url } satisfies RelayReqOpenMessage;
           relayClosedSub = false;
+
+          // Nothing can match, so answer like a relay with no events: EOSE, then stay open for new filters.
+          // The EOSE is async so every consumer sees OPEN first, as it would with a real relay
+          if (requested.length === 0) {
+            closeParentRequest();
+
+            const eose = { type: "EOSE", id, from: this.url } satisfies RelayReqEoseMessage;
+            return concat(scheduled([eose], asapScheduler), NEVER).pipe(startWith(open));
+          }
 
           if (
             !nativeAnd &&
@@ -1331,8 +1351,14 @@ export class Relay {
 
   /** Creates a one-shot NIP-45 COUNT request that emits a single response */
   count(requested: Filter | Filter[], id = nanoid(), opts?: RelayCountOptions): Observable<RelayCountResponse> {
+    // NIP-01: a filter with an empty list matches no events, so it is never sent to the relay
+    const matchable = (Array.isArray(requested) ? requested : [requested]).filter(
+      (candidate) => !isNeverMatchingFilter(candidate),
+    );
+    if (matchable.length === 0) return of({ count: 0 });
+
     // NIP-91: AND tag values are also sent as OR tag values, relays without NIP-91 will count the OR superset
-    const filters = (Array.isArray(requested) ? requested : [requested]).map(buildWireFilter);
+    const filters = matchable.map(buildWireFilter);
 
     // D-04: count owns both the auth operator and its own clock in this one method, unlike
     // request()/req() — nothing needs threading via AUTH_PHASE_GATE. Call-scoped: one gate spans every
@@ -1611,6 +1637,9 @@ export class Relay {
     filter: Filter,
     opts?: NegentropyOptions,
   ): Observable<NegentropyRound> {
+    // NIP-01: a filter with an empty list matches no events, so there is nothing to reconcile
+    if (isNeverMatchingFilter(filter)) return EMPTY;
+
     const id = opts?.id ?? nanoid();
     const interaction = defer(async () => {
       if ((await this.getSupported())?.includes(77) === false) throw new Error("Relay does not support NIP-77");
@@ -1904,6 +1933,10 @@ export class Relay {
     const batchSize = opts?.batchSize ?? 500;
     if (!Number.isFinite(batchSize) || !Number.isInteger(batchSize) || batchSize <= 0)
       return throwError(() => new RangeError("batchSize must be a finite positive integer"));
+
+    // NIP-01: a filter with an empty list matches no events, so there is nothing to send or receive
+    if (isNeverMatchingFilter(filters)) return EMPTY;
+
     const fromRelay = normalizeURL(this.url);
 
     const getEvents = async (ids: string[]) => {

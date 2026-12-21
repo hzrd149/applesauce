@@ -173,6 +173,7 @@ describe("exports", () => {
         "isKind",
         "isMailboxesEvent",
         "isNameValueTag",
+        "isNeverMatchingFilter",
         "isPTag",
         "isProfilePointer",
         "isProtectedEvent",

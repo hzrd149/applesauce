@@ -261,6 +261,47 @@ describe("getByFilters", () => {
   });
 });
 
+describe("empty filter lists", () => {
+  beforeEach(() => {
+    database.add(profile());
+    database.add(user.note("tagged", { tags: [["t", "meme"]] }));
+  });
+
+  it.each([
+    ["ids", { ids: [] }],
+    ["authors", { authors: [] }],
+    ["kinds", { kinds: [] }],
+    ["#t", { "#t": [] }],
+    ["&t", { "&t": [] }],
+  ])("should match nothing for an empty %s list", (_name, filter) => {
+    expect(database.getByFilters(filter)).toEqual([]);
+    expect(database.getSyncPairs(filter)).toEqual([]);
+  });
+
+  it("should still return matches from other filters", () => {
+    const noteEvent = note();
+    database.add(noteEvent);
+
+    const results = database.getByFilters([{ kinds: [] }, { ids: [noteEvent.id] }]);
+    expect(results.map((e) => e.id)).toEqual([noteEvent.id]);
+  });
+
+  it("should match nothing when every filter has an empty list", () => {
+    expect(database.getByFilters([{ kinds: [] }, { "#t": [] }])).toEqual([]);
+  });
+
+  it("should not remove any events", () => {
+    expect(database.removeByFilters({ authors: [] })).toBe(0);
+    expect(database.removeByFilters([{ kinds: [] }, { "&t": [] }])).toBe(0);
+    expect(database.getByFilters({})).toHaveLength(2);
+  });
+
+  it("should still match an OR list emptied by its AND values", () => {
+    const results = database.getByFilters({ "&t": ["meme"], "#t": ["meme"] });
+    expect(results).toHaveLength(1);
+  });
+});
+
 describe("getTimeline", () => {
   it("should return events in chronological order", () => {
     const event1 = user.note("first", { created_at: 1000 });
@@ -960,7 +1001,7 @@ describe("NIP-91 AND filter support", () => {
   });
 
   describe("edge cases", () => {
-    it("should handle empty AND array", () => {
+    it("should match nothing for an empty AND array", () => {
       const event = user.note("test", { tags: [["t", "meme"]] });
       database.add(event);
 
@@ -969,8 +1010,8 @@ describe("NIP-91 AND filter support", () => {
         "&t": [],
       });
 
-      // Empty AND array should not filter anything
-      expect(results).toHaveLength(1);
+      // NIP-01: an empty list matches no events
+      expect(results).toHaveLength(0);
     });
 
     it("should handle events with duplicate tag values", () => {

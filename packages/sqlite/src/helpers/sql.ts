@@ -1,4 +1,4 @@
-import { NostrEvent } from "applesauce-core/helpers";
+import { isNeverMatchingFilter, NostrEvent } from "applesauce-core/helpers";
 import { FilterWithSearch } from "./search.js";
 import { EventRow } from "./statements.js";
 
@@ -21,6 +21,9 @@ export function buildFilterConditions(filter: FilterWithSearch): {
   params: any[];
   search: boolean;
 } {
+  // NIP-01: an empty list matches no events, so use an always false condition instead of skipping the list
+  if (isNeverMatchingFilter(filter)) return { conditions: ["0"], params: [], search: false };
+
   const conditions: string[] = [];
   const params: any[] = [];
   let search = false;

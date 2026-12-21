@@ -2,4 +2,4 @@
 "applesauce-core": patch
 ---
 
-Reject explicitly empty OR tag selectors in filter matchers and indexed event queries.
+Filters with an empty `#` or `&` tag list now match no events, as NIP-01 requires.

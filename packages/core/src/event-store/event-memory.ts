@@ -7,7 +7,7 @@ import {
   NostrEvent,
   StoreEvent,
 } from "../helpers/event.js";
-import { Filter, getIndexableTags, INDEXABLE_TAGS } from "../helpers/filter.js";
+import { Filter, getIndexableTags, INDEXABLE_TAGS, isNeverMatchingFilter } from "../helpers/filter.js";
 import { LRU } from "../helpers/lru.js";
 import { logger } from "../logger.js";
 import { IEventMemory } from "./interface.js";
@@ -438,6 +438,9 @@ export class EventMemory<E extends StoreEvent = NostrEvent> implements IEventMem
     // search is not supported, return an empty set
     if (filter.search) return new Set();
 
+    // NIP-01: a filter with an empty list matches no events
+    if (isNeverMatchingFilter(filter)) return new Set();
+
     // Each condition is a union of index sets. They are intersected without copying the indexes.
     const conditions: Set<E>[][] = [];
 
@@ -455,7 +458,6 @@ export class EventMemory<E extends StoreEvent = NostrEvent> implements IEventMem
     // Skip values that are in AND tags (NIP-91 rule)
     for (const t of INDEXABLE_TAGS) {
       const values = filter[`#${t}` as `#${string}`];
-      if (values?.length === 0) return new Set();
       if (values?.length) {
         const andValues = filter[`&${t}` as `&${string}`];
         const filteredValues = andValues ? values.filter((v) => !andValues.includes(v)) : values;
