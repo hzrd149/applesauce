@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeUser } from "../../__tests__/fixtures.js";
 import { kinds, NostrEvent } from "../../helpers/event.js";
-import { Filter } from "../../helpers/filter.js";
+import { compileFilter, Filter, matchFilter } from "../../helpers/filter.js";
 import { EventMemory } from "../event-memory.js";
 
 let eventMemory: EventMemory;
@@ -12,6 +12,58 @@ beforeEach(() => {
   eventMemory = new EventMemory();
   user1 = new FakeUser();
   user2 = new FakeUser();
+});
+
+describe("EventMemory - Empty OR selectors", () => {
+  it.each<Filter>([
+    { "#t": [] },
+    { "#t": [], "&t": ["meme"] },
+    { "#t": [], "&t": [] },
+    { "#t": ["meme"], "#p": [] },
+    { "#T": [] },
+    { "#t": [], limit: 1 },
+  ])("rejects an originally empty selector in %j", (filter) => {
+    const tagged = user1.note("Tagged", {
+      tags: [
+        ["t", "meme"],
+        ["T", "meme"],
+      ],
+    });
+    const untagged = user1.note("Untagged");
+    eventMemory.add(tagged);
+    eventMemory.add(untagged);
+
+    expect(eventMemory.getByFilters(filter)).toEqual([]);
+    expect(eventMemory.getTimeline(filter)).toEqual([]);
+    expect(eventMemory.getSyncPairs(filter)).toEqual([]);
+    expect(matchFilter(filter, tagged)).toBe(false);
+    expect(compileFilter(filter)(tagged)).toBe(false);
+    expect(eventMemory.getByFilters([filter, { ids: [tagged.id] }])).toEqual([tagged]);
+    expect(eventMemory.getByFilters([{ ids: [tagged.id] }, filter])).toEqual([tagged]);
+    eventMemory.removeByFilters(filter);
+    expect(eventMemory.size).toBe(2);
+  });
+
+  it.each<Filter>([
+    {},
+    { "#t": undefined },
+    { "#t": ["meme"] },
+    { "&t": [] },
+    { "&t": ["meme"], "#t": ["meme"] },
+    { "&t": ["meme"], "#t": ["meme", "cat"] },
+  ])("preserves absent selectors and NIP-91 overlap in %j", (filter) => {
+    const event = user1.note("Matching", {
+      tags: [
+        ["t", "meme"],
+        ["t", "cat"],
+      ],
+    });
+    eventMemory.add(event);
+
+    expect(eventMemory.getByFilters(filter)).toEqual([event]);
+    expect(eventMemory.getByFilters({ "#t": ["dog"] })).toEqual([]);
+    expect(eventMemory.getByFilters({ "&t": ["meme"], "#t": ["meme", "dog"] })).toEqual([]);
+  });
 });
 
 describe("EventMemory - Single-filter query isolation", () => {

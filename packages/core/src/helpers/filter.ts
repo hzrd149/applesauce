@@ -52,8 +52,8 @@ export function matchFilter<E extends StoreEvent = NostrEvent>(filter: Filter, e
   if (filter.ids && filter.ids.indexOf(event.id) === -1) return false;
   if (filter.kinds && filter.kinds.indexOf(event.kind) === -1) return false;
   if (filter.authors && filter.authors.indexOf(event.pubkey) === -1) return false;
-  if (filter.since && event.created_at < filter.since) return false;
-  if (filter.until && event.created_at > filter.until) return false;
+  if (filter.since !== undefined && event.created_at < filter.since) return false;
+  if (filter.until !== undefined && event.created_at > filter.until) return false;
 
   // Process AND tag filters (& prefix) first - NIP-91
   // AND takes precedence and requires ALL values to be present
@@ -80,6 +80,8 @@ export function matchFilter<E extends StoreEvent = NostrEvent>(filter: Filter, e
       let tagName = f.slice(1);
       let values = filter[f as `#${string}`];
       if (values) {
+        if (values.length === 0) return false;
+
         // Check if there's a corresponding AND filter for this tag
         const andKey = `&${tagName}` as `&${string}`;
         const andValues = (filter as Filter)[andKey];
@@ -110,7 +112,7 @@ export function hasAndTags(filter: Filter): boolean {
 
 /**
  * Returns a filter where every NIP-91 AND tag value is also an OR tag value, so relays without NIP-91 return a superset
- * @note Returns the same filter when nothing needs to be added, and matches the same events as the original filter
+ * @note Returns the same filter when nothing needs to be added; expanding an explicitly empty OR selector can broaden local matches
  * @see https://github.com/nostr-protocol/nips/pull/2252
  */
 export function addAndTagsToOrTags(filter: Filter): Filter {
@@ -177,11 +179,11 @@ export function compileFilter<E extends StoreEvent = NostrEvent>(filter: Filter)
     const has = compileList(filter.authors);
     checks.push((event) => has(event.pubkey));
   }
-  if (filter.since) {
+  if (filter.since !== undefined) {
     const since = filter.since;
     checks.push((event) => event.created_at >= since);
   }
-  if (filter.until) {
+  if (filter.until !== undefined) {
     const until = filter.until;
     checks.push((event) => event.created_at <= until);
   }
@@ -206,6 +208,7 @@ export function compileFilter<E extends StoreEvent = NostrEvent>(filter: Filter)
     if (key[0] !== "#") continue;
     const values = filter[key as `#${string}`];
     if (!values) continue;
+    if (values.length === 0) return () => false;
 
     const name = key.slice(1);
     const and = filter[`&${name}` as `&${string}`];

@@ -455,6 +455,7 @@ export class EventMemory<E extends StoreEvent = NostrEvent> implements IEventMem
     // Skip values that are in AND tags (NIP-91 rule)
     for (const t of INDEXABLE_TAGS) {
       const values = filter[`#${t}` as `#${string}`];
+      if (values?.length === 0) return new Set();
       if (values?.length) {
         const andValues = filter[`&${t}` as `&${string}`];
         const filteredValues = andValues ? values.filter((v) => !andValues.includes(v)) : values;

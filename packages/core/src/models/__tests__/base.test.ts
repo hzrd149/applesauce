@@ -228,6 +228,23 @@ describe.each(cases)("base models with $name", ({ create, makeEvent, makeReplace
   });
 
   describe("TimelineModel", () => {
+    it("keeps empty-selector timelines empty before and after insertion", async () => {
+      const testStore = setup();
+      await testStore.add(makeEvent({ created_at: 1, tags: [["t", "meme"]] }));
+
+      const values: StoreEvent[][] = [];
+      const sub = TimelineModel<StoreEvent>({ "#t": [] })(testStore.store as any).subscribe((value) =>
+        values.push([...value]),
+      );
+      await flush();
+      expect(values).toEqual([[]]);
+
+      await testStore.add(makeEvent({ created_at: 2, tags: [["t", "meme"]] }));
+      await flush();
+      expect(values).toEqual([[]]);
+      sub.unsubscribe();
+    });
+
     it("emits an initial sorted timeline, inserts matches, and removes deleted events", async () => {
       const testStore = setup();
       const older = makeEvent({ created_at: 1, content: "older" });
@@ -314,6 +331,25 @@ describe.each(cases)("base models with $name", ({ create, makeEvent, makeReplace
   });
 
   describe("FiltersModel", () => {
+    it("rejects empty selectors for both existing and inserted events", async () => {
+      const testStore = setup();
+      const existing = makeEvent({ created_at: 1, tags: [["t", "meme"]] });
+      const inserted = makeEvent({ created_at: 2, tags: [["t", "meme"]] });
+      await testStore.add(existing);
+
+      const values: StoreEvent[] = [];
+      const sub = FiltersModel<StoreEvent>({ "#t": [] })(testStore.store as any).subscribe((value) =>
+        values.push(value),
+      );
+      await flush();
+      expect(values).toEqual([]);
+
+      await testStore.add(inserted);
+      await flush();
+      expect(values).toEqual([]);
+      sub.unsubscribe();
+    });
+
     it("emits existing and newly inserted matching events", async () => {
       const testStore = setup();
       const existing = makeEvent({ created_at: 1, content: "existing" });
