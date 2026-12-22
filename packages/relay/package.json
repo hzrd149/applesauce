@@ -1,6 +1,6 @@
 {
   "name": "applesauce-relay",
-  "version": "7.3.0",
+  "version": "7.3.1",
   "description": "nostr relay communication framework built on rxjs",
   "type": "module",
   "main": "dist/index.js",
@@ -64,7 +64,7 @@
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",
-    "applesauce-core": "^7.2.0",
+    "applesauce-core": "^7.3.0",
     "nanoid": "^6.0.2",
     "nostr-tools": "^2.26.0",
     "rxjs": "^7.8.2"

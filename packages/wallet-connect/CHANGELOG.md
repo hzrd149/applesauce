@@ -1,5 +1,13 @@
 # applesauce-wallet-connect
 
+## 7.2.1
+
+### Patch Changes
+
+- ab68b16: Restore the wallet-connect types subpath with connection method type exports.
+- Updated dependencies
+  - applesauce-core@7.3.0
+
 ## 7.2.0
 
 ### Minor Changes

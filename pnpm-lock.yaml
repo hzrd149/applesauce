@@ -326,7 +326,7 @@ importers:
         specifier: ^7.1.0
         version: link:../../packages/content
       applesauce-core:
-        specifier: ^7.2.0
+        specifier: ^7.3.0
         version: link:../../packages/core
       applesauce-extra:
         specifier: ^7.5.0
@@ -781,7 +781,7 @@ importers:
   packages/loaders:
     dependencies:
       applesauce-core:
-        specifier: ^7.2.0
+        specifier: ^7.3.0
         version: link:../core
       nanoid:
         specifier: ^6.0.2
@@ -878,7 +878,7 @@ importers:
         specifier: ^2.4.0
         version: 2.5.0
       applesauce-core:
-        specifier: ^7.2.0
+        specifier: ^7.3.0
         version: link:../core
       nanoid:
         specifier: ^6.0.2
@@ -959,7 +959,7 @@ importers:
   packages/sqlite:
     dependencies:
       applesauce-core:
-        specifier: ^7.1.0
+        specifier: ^7.3.0
         version: link:../core
     devDependencies:
       '@hirez_io/observer-spy':
@@ -1054,7 +1054,7 @@ importers:
         specifier: ^7.1.0
         version: link:../common
       applesauce-core:
-        specifier: ^7.1.0
+        specifier: ^7.3.0
         version: link:../core
       rxjs:
         specifier: ^7.8.2

@@ -1,6 +1,6 @@
 {
   "name": "applesauce-loaders",
-  "version": "7.4.1",
+  "version": "7.4.2",
   "description": "Loaders that fetch nostr events from relays and caches into the applesauce event store",
   "type": "module",
   "main": "dist/index.js",
@@ -60,7 +60,7 @@
     "./helpers/internal/*": null
   },
   "dependencies": {
-    "applesauce-core": "^7.2.0",
+    "applesauce-core": "^7.3.0",
     "nanoid": "^6.0.2",
     "rxjs": "^7.8.2"
   },

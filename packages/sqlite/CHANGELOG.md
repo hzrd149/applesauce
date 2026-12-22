@@ -1,5 +1,13 @@
 # applesauce-sqlite
 
+## 7.1.1
+
+### Patch Changes
+
+- 40060f5: Filters with an empty list now match no events in SQLite databases, as NIP-01 requires.
+- Updated dependencies
+  - applesauce-core@7.3.0
+
 ## 7.1.0
 
 ### Patch Changes

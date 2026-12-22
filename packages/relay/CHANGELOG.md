@@ -1,5 +1,14 @@
 # applesauce-relay
 
+## 7.3.1
+
+### Patch Changes
+
+- 40060f5: Relays no longer receive filters with an empty list, which NIP-01 says match no events.
+- 040025b: Make `Relay.sync` add the relay to the seen relays of local events it already has, so `getSeenRelays` stays accurate when a negentropy sync transfers nothing.
+- Updated dependencies
+  - applesauce-core@7.3.0
+
 ## 7.3.0
 
 ### Minor Changes

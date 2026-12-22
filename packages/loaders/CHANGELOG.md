@@ -1,5 +1,13 @@
 # applesauce-loaders
 
+## 7.4.2
+
+### Patch Changes
+
+- 3462ef6: Preserve exact address pointer pairs when identifiers contain commas.
+- Updated dependencies
+  - applesauce-core@7.3.0
+
 ## 7.4.1
 
 ### Patch Changes

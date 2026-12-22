@@ -1,5 +1,16 @@
 # applesauce-core
 
+## 7.3.0
+
+### Minor Changes
+
+- 40060f5: Add `isNeverMatchingFilter` to check whether a filter has an empty list and can match no events.
+
+### Patch Changes
+
+- 364fb55: Filters with an empty `#` or `&` tag list now match no events, as NIP-01 requires.
+- 364fb55: Honor zero time bounds in filter matchers.
+
 ## 7.2.0
 
 ### Minor Changes

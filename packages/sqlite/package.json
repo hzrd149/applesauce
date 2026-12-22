@@ -1,6 +1,6 @@
 {
   "name": "applesauce-sqlite",
-  "version": "7.1.0",
+  "version": "7.1.1",
   "description": "sqlite event databases for applesauce",
   "type": "module",
   "main": "dist/index.js",
@@ -110,7 +110,7 @@
     }
   },
   "dependencies": {
-    "applesauce-core": "^7.1.0"
+    "applesauce-core": "^7.3.0"
   },
   "peerDependencies": {
     "@libsql/client": "^0.15.15 || ^0.18.0",
