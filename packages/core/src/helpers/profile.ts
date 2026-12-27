@@ -52,16 +52,33 @@ export type ProfileContent = {
 /** Type for validated profile events */
 export type ProfileEvent = KnownEvent<kinds.Metadata>;
 
+const PROFILE_TEXT_FIELDS: (keyof ProfileContent)[] = [
+  "name",
+  "username",
+  "display_name",
+  "displayName",
+  "about",
+  "image",
+  "picture",
+  "banner",
+  "website",
+  "lud06",
+  "lud16",
+  "nip05",
+];
+
 /** Returns the parsed and normalized profile content for a kind 0 event */
 export function getProfileContent(event: ProfileEvent): ProfileContent;
 export function getProfileContent(event: NostrEvent): ProfileContent | undefined;
 export function getProfileContent(event: NostrEvent): ProfileContent | undefined {
   return getOrComputeCachedValue(event, ProfileContentSymbol, () => {
     const profile = safeParse<ProfileContent>(event.content);
-    if (!profile) return undefined;
+    if (!profile || typeof profile !== "object" || Array.isArray(profile)) return undefined;
 
-    // ensure nip05 is a string
-    if (profile.nip05 && typeof profile.nip05 !== "string") profile.nip05 = String(profile.nip05);
+    // the content is unchecked JSON, so drop text fields that are not strings
+    for (const field of PROFILE_TEXT_FIELDS) {
+      if (typeof profile[field] !== "string") delete profile[field];
+    }
 
     // add missing protocol to website
     if (profile.website && profile.website?.length > 0 && profile.website?.startsWith("http") === false) {
@@ -72,7 +89,7 @@ export function getProfileContent(event: NostrEvent): ProfileContent | undefined
   });
 }
 
-/** Checks if the content of the kind 0 event is valid JSON */
+/** Checks if the content of the kind 0 event is a JSON object */
 export function isValidProfile(profile?: NostrEvent): profile is ProfileEvent {
   if (!profile) return false;
   if (profile.kind !== kinds.Metadata && profile.kind !== kinds.Handlerinformation) return false;
