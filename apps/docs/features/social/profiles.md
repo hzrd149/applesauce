@@ -65,12 +65,12 @@ const fresh = await ProfileFactory.create().override({ name: "bob" }).sign(signe
 
 Helpers in `applesauce-core/helpers` work on raw events:
 
-- `getProfileContent(event)` parses, normalizes, and caches the JSON content, returning `undefined` for invalid JSON
-- `isValidProfile(event)` checks that the event is a kind 0 with valid JSON content
+- `getProfileContent(event)` parses, normalizes, and caches the JSON content, returning `undefined` when it is not a JSON object
+- `isValidProfile(event)` checks that the event is a kind 0 with a JSON object as content
 - `getDisplayName(profile, fallback?)` returns `display_name`, `name`, or the fallback; passing an event falls back to a shortened npub
 - `getProfilePicture(profile, fallback?)` returns `picture` or `image`, or the fallback
 
-`getProfileContent` prefixes a nonempty website with `https://` unless it starts with lowercase `http`, and converts a truthy non-string `nip05` value to a string. The parsed result is cached; the original `event.content` stays unchanged. This is field normalization, not URL validation.
+`getProfileContent` prefixes a nonempty website with `https://` unless it starts with lowercase `http`, and drops text fields such as `name`, `picture`, and `nip05` when the value is not a string. The parsed result is cached; the original `event.content` stays unchanged. This is field normalization, not URL validation.
 
 ```ts
 if (isValidProfile(event)) {

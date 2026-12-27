@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { FakeUser } from "../../__tests__/fixtures.js";
 import { kinds } from "../event.js";
 import { npubEncode } from "../pointers.js";
-import { getDisplayName, ProfileContent } from "../profile.js";
+import { getDisplayName, getProfileContent, getProfilePicture, isValidProfile, ProfileContent } from "../profile.js";
 
 const user = new FakeUser();
 const event = user.profile({
@@ -10,6 +10,66 @@ const event = user.profile({
   display_name: "Test User",
   about: "Test User",
   picture: "https://example.com/picture.png",
+});
+
+describe("getProfileContent", () => {
+  it("should return undefined when the content is not a JSON object", () => {
+    for (const content of ["5", "true", '"text"', '["name"]']) {
+      const event = user.event({ kind: kinds.Metadata, content });
+
+      expect(getProfileContent(event)).toBeUndefined();
+      expect(isValidProfile(event)).toBe(false);
+    }
+  });
+
+  it("should drop text fields that are not strings", () => {
+    const textFields = [
+      "name",
+      "username",
+      "display_name",
+      "displayName",
+      "about",
+      "image",
+      "picture",
+      "banner",
+      "website",
+      "lud06",
+      "lud16",
+      "nip05",
+    ];
+
+    for (const field of textFields) {
+      for (const value of [5, true, null, ["a"], {}, { toString: 5 }]) {
+        const event = user.profile({ bot: true, [field]: value });
+        expect(getProfileContent(event)).toEqual({ bot: true });
+      }
+    }
+  });
+
+  it("should keep valid text fields and all other fields", () => {
+    const content = {
+      name: "alice",
+      about: "",
+      website: "https://example.com",
+      nip05: "alice@example.com",
+      bot: false,
+      birthday: { year: 2000 },
+      languages: ["en"],
+      custom: 5,
+    };
+
+    expect(getProfileContent(user.profile(content))).toEqual(content);
+  });
+
+  it("should add the missing protocol to website", () => {
+    expect(getProfileContent(user.profile({ website: "example.com" }))?.website).toBe("https://example.com");
+  });
+});
+
+describe("getProfilePicture", () => {
+  it("should return fallback when the picture of a profile event is not a string", () => {
+    expect(getProfilePicture(user.profile({ picture: 5 }), "fallback")).toBe("fallback");
+  });
 });
 
 describe("getDisplayName", () => {
@@ -60,6 +120,10 @@ describe("getDisplayName", () => {
 
   it("should extract profile content from a valid profile event", () => {
     expect(getDisplayName(event)).toBe("Test User");
+  });
+
+  it("should skip names that are not strings in a profile event", () => {
+    expect(getDisplayName(user.profile({ display_name: {}, name: "Name" }))).toBe("Name");
   });
 
   it("should use npub as fallback for invalid profile event", async () => {
